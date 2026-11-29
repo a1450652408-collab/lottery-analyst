@@ -9,10 +9,23 @@
      改为"按彩种合并"(保留其他彩种 + 新旧按期号并集)。
   3. 原来用 indent=2 写入 → 内嵌 JSON 变成多行, 文件体积膨胀; 改为紧凑格式(与文件现状一致)。
   4. 原来只写 HTML, 不同步 data/*.json → 与独立数据文件脱节; 现在同步(支持 --no-json 关闭)。
+
+修复记录 2026-11-18:
+  5. huiniao 的 klb 接口滞后(11-18 时最新只到 11-14, 落后 3 期), 导致站点看起来"几天没更新"。
+     新增中国福彩网官方接口兜底(福彩 4 种: ssq / fc3d / qlc / kl8), 官方条目优先入库;
+     官方接口失败时静默回退 huiniao, 不影响原有流程。
 """
 import json, urllib.request, time, sys, os, re
 
 API = "http://api.huiniao.top/interface/home/lotteryHistory"
+CWL = "https://www.cwl.gov.cn/cwl_admin/front/cwlkj/search/kjxx/findDrawNotice"
+# 中国福彩网只覆盖福彩系; name 参数是官方的彩种代号
+CWL_NAME = {"ssq": "ssq", "fc3d": "3d", "qlc": "qlc", "kl8": "kl8"}
+CWL_COUNT = 30
+# 中国体彩网官方历史接口(体彩 4 种), 同样比 huiniao 及时
+SPORTTERY = "https://webapi.sporttery.cn/gateway/lottery/getHistoryPageListV1.qry"
+SPORTTERY_GAME = {"dlt": "85", "pl3": "35", "pl5": "350133", "qxc": "04"}
+SPORTTERY_COUNT = 30
 TYPES = [("ssq", "ssq", 50), ("dlt", "dlt", 50), ("qlc", "qlc", 50),
          ("kl8", "klb", 300), ("fc3d", "fcsd", 100), ("pl3", "pls", 100),
          ("pl5", "plw", 100), ("qxc", "qxc", 100)]
@@ -63,8 +76,183 @@ def parse(api, item):
     return e
 
 
+def fetch_official(name, count=CWL_COUNT):
+    """中国福彩网官方开奖公告(福彩 4 种)。比 huiniao 更及时。"""
+    req = urllib.request.Request(
+        f"{CWL}?name={name}&issueCount={count}",
+        headers={"User-Agent": "Mozilla/5.0",
+                 "Referer": "https://www.cwl.gov.cn/ygkj/wqkjgg/kl8/"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        j = json.loads(resp.read().decode("utf-8"))
+    if j.get("state") != 0:
+        raise RuntimeError(f"state={j.get('state')} msg={j.get('message')}")
+    return j.get("result", [])
+
+
+def parse_official(t, item):
+    """把官方条目转成与 parse() 一致的结构"""
+    red = [int(x) for x in str(item.get("red", "")).split(",") if x.strip() != ""]
+    blue = [int(x) for x in str(item.get("blue", "")).split(",") if x.strip() != ""]
+    e = {"p": str(item.get("code", "")), "d": str(item.get("date", ""))[:10]}
+    if t == "ssq":
+        e["r"] = sorted(red[:6]); e["b"] = blue[0] if blue else None
+    elif t == "qlc":
+        e["r"] = sorted(red[:7])
+    elif t == "fc3d":
+        e["n"] = red[:3]          # 3D 是位序号, 不能排序
+    else:                          # kl8
+        e["n"] = sorted(red)
+    return e
+
+
+def fetch_sporttery(game_no, size=SPORTTERY_COUNT):
+    """中国体彩网官方历史开奖(大乐透/排列3/排列5/七星彩)"""
+    url = (f"{SPORTTERY}?gameNo={game_no}&provinceId=0&pageSize={size}"
+           "&isVerify=1&pageNo=1")
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0", "Referer": "https://static.sporttery.cn/"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        j = json.loads(resp.read().decode("utf-8"))
+    lst = (j.get("value") or {}).get("list") or []
+    if not lst:
+        raise RuntimeError("empty list")
+    return lst
+
+
+def parse_sporttery(t, item):
+    """lotteryDrawResult 是空格分隔的号码串, 与 huiniao 结构对齐"""
+    nums = [int(x) for x in str(item.get("lotteryDrawResult", "")).split() if x]
+    e = {"p": str(item.get("lotteryDrawNum", "")),
+         "d": str(item.get("lotteryDrawTime", ""))[:10]}
+    if t == "dlt":
+        e["r"] = sorted(nums[:5]); e["b"] = sorted(nums[5:7])
+    else:                          # pl3 / pl5 / qxc: 位序号, 不能排序
+        e["n"] = nums
+    return e
+
+
+def _prepend_official(out, t, items, src):
+    """官方条目排在前面 → union_merge 时官方版本优先"""
+    items = [i for i in items if i.get("p")]
+    if not items:
+        return
+    old = out.get(t, [])
+    old_latest = old[0]["p"] if old else ""
+    new_latest = items[0]["p"]
+    out[t] = items + old
+    tag = "补" if old_latest < new_latest else "校"
+    print(f"  {t}: {src} {new_latest} ({items[0]['d']}) {len(items)}条 [{old_latest or '无'} → {tag}]")
+
+
+# ===== 源 A: 中彩网(zhcw) 福彩 4 种 —— 境外/机房 IP 可访问，GitHub Actions 可用 =====
+ZHCW = "https://jc.zhcw.com/port/client_json.php"
+ZHCW_LID = {"ssq": 1, "fc3d": 2, "qlc": 3, "kl8": 6}
+ZHCW_COUNT = 50
+
+
+def fetch_zhcw(lid, count=ZHCW_COUNT):
+    url = (f"{ZHCW}?transactionType=10001001&lotteryId={lid}"
+           f"&issueCount={count}&type=0&pageNum=1&pageSize={count}")
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "Mozilla/5.0",
+        "Referer": "https://www.zhcw.com/kjxx/kl8/"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        j = json.loads(resp.read().decode("utf-8"))
+    rows = j.get("data") or []
+    if not rows:
+        raise RuntimeError(f"empty data resCode={j.get('resCode')}")
+    return rows
+
+
+def parse_zhcw(t, item):
+    front = [int(x) for x in str(item.get("frontWinningNum", "")).split() if x]
+    back = [int(x) for x in str(item.get("backWinningNum", "")).split() if x]
+    e = {"p": str(item.get("issue", "")), "d": str(item.get("openTime", ""))[:10]}
+    if t == "ssq":
+        if len(front) != 6 or not back:
+            raise ValueError("ssq 号码非法")
+        e["r"] = sorted(front)
+        e["b"] = back[0]
+    elif t == "qlc":
+        if len(front) != 7:
+            raise ValueError("qlc 号码非法")
+        e["r"] = sorted(front)
+        if back:
+            e["b"] = back[0]
+    elif t == "fc3d":
+        if len(front) != 3:
+            raise ValueError("fc3d 号码非法")
+        e["n"] = front                      # 位序号, 不能排序
+    else:                                   # kl8
+        if len(front) != 20:
+            raise ValueError("kl8 号码非法")
+        e["n"] = sorted(front)
+    return e
+
+
+# ===== 源 B: 500.com XML —— 覆盖全部 8 彩种，境外/机房 IP 可访问 =====
+X500 = "https://kaijiang.500.com/static/info/kaijiang/xml/{}/list.xml"
+X500_CODE = {"ssq": "ssq", "dlt": "dlt", "qlc": "qlc", "kl8": "kl8",
+             "fc3d": "sd", "pl3": "pls", "pl5": "plw", "qxc": "qxc"}
+X500_NEED = {"pl3": 3, "pl5": 5, "qxc": 7, "fc3d": 3}
+
+
+def _norm_p(t, p):
+    """500 的期号: ssq/qlc 是 5 位(26133), 其余 5 位本就对齐; kl8/fc3d 是 7 位。
+       本站口径: ssq/qlc/fc3d/kl8 为 7 位, dlt/pl3/pl5/qxc 为 5 位。"""
+    if t in ("ssq", "qlc", "fc3d") and len(p) == 5:
+        return "20" + p
+    return p
+
+
+def fetch_500(code):
+    req = urllib.request.Request(X500.format(code), headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        return resp.read().decode("utf-8", "ignore")
+
+
+def parse_500(t, xml_text, cap):
+    out = []
+    for m in re.finditer(r"<row\b[^>]*>", xml_text):
+        attrs = dict(re.findall(r'(\w+)="([^"]*)"', m.group(0)))
+        p, code, tm = attrs.get("expect"), attrs.get("opencode"), attrs.get("opentime", "")
+        if not p or not code:
+            continue
+        try:
+            p = _norm_p(t, p)
+            if t in ("ssq", "qlc", "dlt"):
+                red_s, blue_s = code.split("|")
+                red = [int(x) for x in red_s.split(",")]
+                blue = [int(x) for x in blue_s.split(",")]
+                need_r, need_b = (6, 1) if t == "ssq" else ((7, 1) if t == "qlc" else (5, 2))
+                if len(red) != need_r or len(blue) != need_b:
+                    continue
+                if t == "dlt":
+                    e = {"p": p, "d": tm[:10], "r": sorted(red), "b": sorted(blue)}
+                else:
+                    e = {"p": p, "d": tm[:10], "r": sorted(red), "b": blue[0]}
+            else:
+                nums = [int(x) for x in code.split(",")]
+                if t == "kl8":
+                    if len(nums) != 20:
+                        continue
+                    e = {"p": p, "d": tm[:10], "n": sorted(nums)}
+                else:
+                    if len(nums) != X500_NEED[t]:
+                        continue
+                    e = {"p": p, "d": tm[:10], "n": nums}
+        except Exception:
+            continue
+        out.append(e)
+        if len(out) >= cap:
+            break
+    if not out:
+        raise RuntimeError("no valid rows")
+    return out
+
+
 def fetch_all():
-    """抓取所有彩种; 返回 {type_key: [条目]}"""
+    """抓取所有彩种; 返回 {type_key: [条目]}(官方条目排在前面, 优先入库)"""
     out = {}
     for t, a, l in TYPES:
         try:
@@ -77,6 +265,36 @@ def fetch_all():
         except Exception as e:
             print(f"  {t}: FAIL {e}")
         time.sleep(2)
+
+    # --- 官方兜底 1: 福彩系用中国福彩网校正, 解决 huiniao 滞后 ---
+    for t, name in CWL_NAME.items():
+        try:
+            _prepend_official(out, t, [parse_official(t, i) for i in fetch_official(name)], "福彩网")
+        except Exception as e:
+            print(f"  {t}: 福彩网兜底跳过 ({e})")
+        time.sleep(1)
+
+    # --- 官方兜底 2: 体彩系用中国体彩网校正 ---
+    for t, g in SPORTTERY_GAME.items():
+        try:
+            _prepend_official(out, t, [parse_sporttery(t, i) for i in fetch_sporttery(g)], "体彩网")
+        except Exception as e:
+            print(f"  {t}: 体彩网兜底跳过 ({e})")
+    # --- 源 A: 中彩网(福彩 4 种)。机房 IP 可访问, 云端主力 ---
+    for t, lid in ZHCW_LID.items():
+        try:
+            _prepend_official(out, t, [parse_zhcw(t, i) for i in fetch_zhcw(lid)], "中彩网")
+        except Exception as e:
+            print(f"  {t}: 中彩网跳过 ({e})")
+        time.sleep(1)
+
+    # --- 源 B: 500.com XML(全 8 彩种)。机房 IP 可访问, 云端主力源 ---
+    for t, code in X500_CODE.items():
+        try:
+            _prepend_official(out, t, parse_500(t, fetch_500(code), _cap_of(t)), "500彩票")
+        except Exception as e:
+            print(f"  {t}: 500彩票跳过 ({e})")
+        time.sleep(1)
     return out
 
 
@@ -143,13 +361,14 @@ def main(write_json=True):
         if not os.path.exists(fn):
             print(f"  {fn}: not found, skip")
             continue
-        with open(fn, "r", encoding="utf-8") as f:
+        with open(fn, "r", encoding="utf-8", newline="") as f:
             h = f.read()
         obj, s2, e2 = find_embedded(h)
         if obj is None:
             print(f"  {fn}: data block not found")
             continue
-        with open(fn, "w", encoding="utf-8") as f:
+        # newline="" 关键：不加的话 Windows 下会把 \n 全翻成 \r\n，整份文件行尾被打乱
+        with open(fn, "w", encoding="utf-8", newline="") as f:
             f.write(h[:s2] + js + h[e2:])
         print(f"  {fn}: updated (彩种 {len(merged)}, kl8 {len(merged.get('kl8', []))}条, 最新 {merged.get('kl8', [{}])[0].get('p', '?')})")
 

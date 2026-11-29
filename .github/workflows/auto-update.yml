@@ -55,6 +55,10 @@ jobs:
           python3 scripts/kl8_trend_deep.py
           python3 scripts/digit_deep_analysis.py
 
+      # ========== 3b. KOPT 配置优化（偏离检测 + 预算最优解，只说真话）==========
+      - name: KOPT configuration optimizer (快乐8)
+        run: python3 scripts/kopt.py
+
       - name: Archive recommendations (历史归档 + 橙紫卡命中)
         run: |
           python3 scripts/backup_all_recs.py

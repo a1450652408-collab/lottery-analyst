@@ -656,6 +656,20 @@ def main():
     except Exception as e:
         print(f"  ⚠️ 深度分析异常: {e}")
 
+    # ===== KOPT 配置优化（偏离检测 + 预算最优解）=====
+    print("\n--- KOPT 配置优化 ---")
+    try:
+        kopt_script = os.path.join(os.path.dirname(__file__), "kopt.py")
+        r = subprocess.run([sys.executable, kopt_script], cwd=PROJECT_ROOT,
+                           capture_output=True, text=True, timeout=120)
+        for line in r.stdout.strip().split("\n"):
+            if line.strip():
+                print(f"  {line}")
+        if r.returncode != 0:
+            print(f"  ⚠️ KOPT 异常: {r.stderr[:200]}")
+    except Exception as e:
+        print(f"  ⚠️ KOPT 异常: {e}")
+
     # 汇总
     print("\n" + "=" * 55)
     if updated_types:
@@ -691,7 +705,7 @@ def _auto_git_push(project_root, has_changes):
     try:
         today_str = datetime.now().strftime("%Y-%m-%d")
         r = subprocess.run(
-            ["git", "add", "index_modified.html", "index.html", "deploy/index.html", "data/", "scripts/auto_update.py", "scripts/backup_orange_purple_hits.js", "scripts/backup_all_recs.py", "scripts/kl8_trend_deep.py", "scripts/digit_deep_analysis.py", "scripts/gen_recommendations.py"],
+            ["git", "add", "index_modified.html", "index.html", "deploy/index.html", "data/", "scripts/auto_update.py", "scripts/backup_orange_purple_hits.js", "scripts/backup_all_recs.py", "scripts/kl8_trend_deep.py", "scripts/digit_deep_analysis.py", "scripts/gen_recommendations.py", "scripts/kopt.py"],
             cwd=project_root, capture_output=True, text=True, timeout=30
         )
         if r.returncode != 0:
