@@ -3713,22 +3713,28 @@ function renderRecommend(type, data) {
          每组 M 码 → C(M,k) 注，N 组 = N·C(M,k) 注。
        结算：一组里 m 个命中 → 中 j 个的注数 = C(m,j)·C(M−m,k−j)，按官方奖金表累加。
        返奖率 / 头奖效率按超几何分布现算（C(20,j)·C(60,k−j)/C(80,k)），不写死数字。 */
-    var _k21PoolCache = {};
+    var _k21PoolCache = {}, _k21Full = null;
     /* 1495 期的走势榜只算一次，各卡共用 —— 每张卡各算一遍会白烧 5 倍时间。
-       按「池子大小」分开缓存：21 组复式要前 20，选二 5 组单式只吃前 10。 */
+       先按「整 80 个号」算一遍存下来，再按池子大小切片：
+       21 组复式要前 20，选五 9 码复式要前 9 —— 不切片就会把 1495 期重排跑两遍（页面多卡 5 秒）。 */
     function _k21Pools(size) {
       size = size || 20;
       if (_k21PoolCache[size]) return _k21PoolCache[size];
-      var out = [], li, q, T, od;
-      for (li = 0; li + 5 < data.length; li++) {
-        T = _trendCalc(data, li + 1);
-        od = [];
-        for (q = 1; q <= 80; q++) od.push(q);
-        od.sort(function(a, b){ return _trendCmp(a, b, T); });
-        out.push(od.slice(0, size));
+      if (!_k21Full) {
+        var out = [], li, q, T, od;
+        for (li = 0; li + 5 < data.length; li++) {
+          T = _trendCalc(data, li + 1);
+          od = [];
+          for (q = 1; q <= 80; q++) od.push(q);
+          od.sort(function(a, b){ return _trendCmp(a, b, T); });
+          out.push(od);
+        }
+        _k21Full = out;
       }
-      _k21PoolCache[size] = out;
-      return out;
+      var cut = [], i;
+      for (i = 0; i < _k21Full.length; i++) cut.push(_k21Full[i].slice(0, size));
+      _k21PoolCache[size] = cut;
+      return cut;
     }
 
     function _k21Card(o) {
@@ -3850,7 +3856,7 @@ function renderRecommend(type, data) {
       var H = '';
       H += '<div class="rec-card" style="border-left-color:' + o.c + ';background:linear-gradient(135deg,' + o.bg1 + ',' + o.bg2 + ')">';
       H += '<div class="rec-header">🎯 榜单前' + POOL + '·' + o.nm + ' ' + N + ' 组 ' + M + ' 码' + unit + '（每天按走势重排 · ' + bets + ' 注 ' + cost + ' 元）</div>';
-      H += '<div style="font-size:10px;color:#888;margin-bottom:4px">' + N + ' 组 × ' + M + ' 码（号池 = 走势榜前 ' + POOL + '）| 每组 C(' + M + ',' + K + ')=' + per + ' 注 → 共 <b>' + bets + ' 注 = ' + cost + ' 元/期</b> | 组间平均重叠 ' + (ovPairs ? (ovSum / ovPairs).toFixed(2) : "0.00") + ' 个号' + (dupN ? ' | <b style="color:#c62828">重复组 ' + dupN + ' 个</b>' : '') + '</div>';
+      H += '<div style="font-size:10px;color:#888;margin-bottom:4px">' + N + ' 组 × ' + M + ' 码（号池 = 走势榜前 ' + POOL + '）| 每组 C(' + M + ',' + K + ')=' + per + ' 注 → 共 <b>' + bets + ' 注 = ' + cost + ' 元/期</b>' + (ovPairs ? ' | 组间平均重叠 ' + (ovSum / ovPairs).toFixed(2) + ' 个号' : '') + (dupN ? ' | <b style="color:#c62828">重复组 ' + dupN + ' 个</b>' : '') + '</div>';
       H += '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:2px 6px;margin-top:4px;font-size:10px;color:' + o.ink + ';font-family:ui-monospace,monospace">';
       tk.forEach(function(t, idx) {
         H += '<div style="white-space:nowrap">' + String(idx + 1).padStart(2, "0") + '. ' + t.map(function(n){ return '<b>' + pad(n) + '</b>'; }).join(" ") + '</div>';
@@ -4081,6 +4087,18 @@ function renderRecommend(type, data) {
       _reHtml += '</div>';
       _reHtml += '</div>';
     })();
+
+    /* ===== 快乐8 选五 9 码复式（榜单前 9 · 126 注 252 元）=====
+       放在选五 21 组卡之后、固定组合之前 —— 跟同玩法的卡挨着，别被选六隔开。
+       直接复用 _k21Card（1 组、号池前 9），自动带上回放 + 每期有奖记录，不另写 HTML。
+       母码从「人工挖号的硬编码 [5,11,12,18,19,62,63,77,78]」改成「每天重排的榜前 9」：
+       那 9 码在当前榜上排 15/52/9/32/53/29/42/1/8 名，根本不在榜前；
+       回测 1495 期中5 277 注 = 理论 121.5 注的 2.28 倍，属样本内过拟合（+0.7% ROI）；
+       换成动态榜前 9 后回归理论值（−39.9%）。9 码内部怎么排都不影响 126 注，展示按大小升序。 */
+    (function() {
+      if (cfg.type !== "keno") return;
+      _reHtml += _k21Card({ n: 1, pool: 9, k: 5, m: 9, nm: "选五", pay: { 5: 1000, 4: 20, 3: 3 }, c: "#7b1fa2", ink: "#4a148c", bg1: "#f3e5f5", bg2: "#e1bee7" });
+    })();
     
     /* ===== 快乐8 固定组合（每日参考，守号用） ===== */
     (function() {
@@ -4138,32 +4156,8 @@ function renderRecommend(type, data) {
         _reHtml += '<div class="rec-copy" onclick="navigator.clipboard.writeText(\'' + _s10Str + '\')" style="text-align:right;font-size:10px;cursor:pointer;color:#999;padding:2px 4px;user-select:none">📋复制</div></div>';
       })();
 
-      // 选五9码复式·126注（252元/天）
-      (function() {
-        /* 母码 = 走势榜前 9（读图派口径：形状数 → 连出长度 → 小号），每天跟着最新开奖自动重排。
-           原来写死 [5,11,12,18,19,62,63,77,78] 是人工挖号的结果：这 9 码在当前榜上分别排
-           15/52/9/32/53/29/42/1/8 名，并不在榜前；回测 1495 期中5 277 注 = 理论 121.5 注的 2.28 倍，
-           属于样本内过拟合（+0.7% ROI）。换成每日动态榜前 9 后回归理论值（−39.9%）。
-           9 码内部怎么排都不影响 126 注，展示时按大小升序。 */
-        var _s5T = _trendCalc(data, 0), _s5Ord = [];
-        for (var _s5i = 1; _s5i <= 80; _s5i++) _s5Ord.push(_s5i);
-        _s5Ord.sort(function(a, b){ return _trendCmp(a, b, _s5T); });
-        var _s5 = _s5Ord.slice(0, 9).sort(function(a, b){ return a - b; });
-        /* 「上期命中」必须用 data[1] 建榜 —— 拿 data[0] 建榜再比 data[0] 等于自己考自己，
-           全样本会虚报成 7.3/9（真实是 2.27/9，随机期望 2.25）。硬编码号没有这问题，动态榜有。 */
-        var _s5PrevT = _trendCalc(data, 1), _s5PrevOrd = [];
-        for (var _s5j = 1; _s5j <= 80; _s5j++) _s5PrevOrd.push(_s5j);
-        _s5PrevOrd.sort(function(a, b){ return _trendCmp(a, b, _s5PrevT); });
-        var _s5Prev = _s5PrevOrd.slice(0, 9);
-        var _s5Str = '选五复试 ' + _s5.map(function(n){return String(n).padStart(2,"0");}).join(" ");
-        _reHtml += '<div class="rec-card" style="border-left-color:#7b1fa2;background:linear-gradient(135deg,#f3e5f5,#e1bee7)">';
-        _reHtml += '<div class="rec-header"><span style="display:inline-block;background:#7b1fa2;color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;margin-right:4px">🎯 1千</span>选五9码复式·榜单前九母码（252元/天）</div>';
-        _reHtml += '<div style="font-size:10px;color:#666;margin-bottom:4px">母码:' + _s5.map(function(n){return String(n).padStart(2,"0");}).join(",") + ' | C(9,5)=126注=252元 | 中5=1,000·中4=20·中3=3 | 号源=走势榜前9·每日重排·月均中5约1.2次</div>';
-        _reHtml += '<div class="rec-balls">';
-        _s5.forEach(function(n){_reHtml += '<span class="ball r">' + String(n).padStart(2,"0") + '</span>';});
-        _reHtml += '</div>' + _lastHitLine(_s5Prev) + '<div class="rec-reason">📊 母码=走势榜前9（形状数→连出→小号，每天重排）| 中5 理论 25.7 期/次（月均1.2次×1,000元）· 每期期望亏 108.5 元 → 月亏 3,256 元 | 回测1495期 ROI −39.9%（中5 63次）</div>';
-        _reHtml += '<div class="rec-copy" onclick="navigator.clipboard.writeText(\'' + _s5Str + '\')" style="text-align:right;font-size:10px;cursor:pointer;color:#999;padding:2px 4px;user-select:none">📋复制母码</div></div>';
-      })();
+      /* 选五 9 码复式已挪到上面的「综合推荐」走势区（复用 _k21Card，带每期有奖记录）——
+         它现在每天随走势重排，不再属于「固定组合·守号」区块。 */
     })();
     
     /* ===== 快乐8 信号强度策略（选九 1144 注单式 · 冲 25 万） ===== */
