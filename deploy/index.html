@@ -3704,32 +3704,35 @@ function renderRecommend(type, data) {
     }
     var _xwSortedPool = _xwPool.slice().sort(function(a,b){return (_knScores[b]||0)+(_xwCompScore[b]||0)-((_knScores[a]||0)+(_xwCompScore[a]||0));});
     
-    /* ===== 榜单前20 · 21 组 M 码复式（选二/选三/选四/选六 共用一份生成器） =====
-       五张卡同一把尺、同一套错位规则，只换「每组几个码、打哪个玩法」：
-         号池 = 走势榜前 20（形状数 → 连出长度 → 小号），与上面选五那张卡同一个号池；
+    /* ===== 榜单前 N · 若干组 M 码复式（选二/选三/选四/选六 共用一份生成器） =====
+       五张卡同一把尺、同一套取号规则，只换「每组几个码、打哪个玩法、号池多大」：
+         号池 = 走势榜前 POOL 个（形状数 → 连出长度 → 小号），默认 20；
+         选二 5 组两码单式用 POOL=10 —— 5×2 刚好把榜前 10 名各用一次；
          21 组错位：步长 17（与 20 互质），第 21 组起点与第 1 组撞车，改步长 13；
          小组数（选二 5 组单式）不走错位：顺着榜单相邻取，组与组不共用号码；
-         每组 M 码 → C(M,k) 注，21 组 = 21·C(M,k) 注。
+         每组 M 码 → C(M,k) 注，N 组 = N·C(M,k) 注。
        结算：一组里 m 个命中 → 中 j 个的注数 = C(m,j)·C(M−m,k−j)，按官方奖金表累加。
        返奖率 / 头奖效率按超几何分布现算（C(20,j)·C(60,k−j)/C(80,k)），不写死数字。 */
-    var _k21PoolCache = null;
-    /* 1495 期的走势榜只算一次，五张卡共用 —— 每张卡各算一遍会白烧 5 倍时间 */
-    function _k21Pools() {
-      if (_k21PoolCache) return _k21PoolCache;
+    var _k21PoolCache = {};
+    /* 1495 期的走势榜只算一次，各卡共用 —— 每张卡各算一遍会白烧 5 倍时间。
+       按「池子大小」分开缓存：21 组复式要前 20，选二 5 组单式只吃前 10。 */
+    function _k21Pools(size) {
+      size = size || 20;
+      if (_k21PoolCache[size]) return _k21PoolCache[size];
       var out = [], li, q, T, od;
       for (li = 0; li + 5 < data.length; li++) {
         T = _trendCalc(data, li + 1);
         od = [];
         for (q = 1; q <= 80; q++) od.push(q);
         od.sort(function(a, b){ return _trendCmp(a, b, T); });
-        out.push(od.slice(0, 20));
+        out.push(od.slice(0, size));
       }
-      _k21PoolCache = out;
+      _k21PoolCache[size] = out;
       return out;
     }
 
     function _k21Card(o) {
-      var N = o.n || 21, POOL = 20, K = o.k, M = o.m, pays = o.pay;
+      var N = o.n || 21, POOL = o.pool || 20, K = o.k, M = o.m, pays = o.pay;
       var unit = o.single ? "单式" : "复式";
       var pad = function(n){ return String(n).padStart(2, "0"); };
       var thou = function(v){ return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
@@ -3760,7 +3763,7 @@ function renderRecommend(type, data) {
           t = [];
           if (o.chunk) {
             /* 小组数（如 5 组两码）不走错位：顺着榜单相邻取，组与组不共用号码 ——
-               同样 5 注，覆盖 10 个号而不是反复押同几个号；底池是走势榜前 20，取到的就是榜前 10。 */
+               同样 5 注，覆盖 10 个号而不是反复押同几个号；池是走势榜前 POOL，5 组正好各用一次。 */
             for (j = 0; j < M; j++) t.push(src[(gi * M + j) % POOL]);
           } else {
             st = (gi === 20) ? 13 : 17;
@@ -3778,8 +3781,8 @@ function renderRecommend(type, data) {
       var tk = build(ord0.slice(0, POOL));
       var bets = N * per, cost = bets * 2;
 
-      /* ── 回放：每期都用「当期之前的走势榜」重建同样的 21 组，再按当期开奖结算 ── */
-      var pools = _k21Pools(), log = [], li, q4;
+      /* ── 回放：每期都用「当期之前的走势榜」重建同样的 N 组，再按当期开奖结算 ── */
+      var pools = _k21Pools(POOL), log = [], li, q4;
       for (li = 0; li < pools.length; li++) {
         var dw = getNums(data[li]), ds = {};
         for (q4 = 0; q4 < dw.length; q4++) ds[dw[q4]] = 1;
@@ -3846,8 +3849,8 @@ function renderRecommend(type, data) {
 
       var H = '';
       H += '<div class="rec-card" style="border-left-color:' + o.c + ';background:linear-gradient(135deg,' + o.bg1 + ',' + o.bg2 + ')">';
-      H += '<div class="rec-header">🎯 榜单前20·' + o.nm + ' ' + N + ' 组 ' + M + ' 码' + unit + '（每天按走势重排 · ' + bets + ' 注 ' + cost + ' 元）</div>';
-      H += '<div style="font-size:10px;color:#888;margin-bottom:4px">' + N + ' 组 × ' + M + ' 码（号池 = 走势榜前 20）| 每组 C(' + M + ',' + K + ')=' + per + ' 注 → 共 <b>' + bets + ' 注 = ' + cost + ' 元/期</b> | 组间平均重叠 ' + (ovPairs ? (ovSum / ovPairs).toFixed(2) : "0.00") + ' 个号' + (dupN ? ' | <b style="color:#c62828">重复组 ' + dupN + ' 个</b>' : '') + '</div>';
+      H += '<div class="rec-header">🎯 榜单前' + POOL + '·' + o.nm + ' ' + N + ' 组 ' + M + ' 码' + unit + '（每天按走势重排 · ' + bets + ' 注 ' + cost + ' 元）</div>';
+      H += '<div style="font-size:10px;color:#888;margin-bottom:4px">' + N + ' 组 × ' + M + ' 码（号池 = 走势榜前 ' + POOL + '）| 每组 C(' + M + ',' + K + ')=' + per + ' 注 → 共 <b>' + bets + ' 注 = ' + cost + ' 元/期</b> | 组间平均重叠 ' + (ovPairs ? (ovSum / ovPairs).toFixed(2) : "0.00") + ' 个号' + (dupN ? ' | <b style="color:#c62828">重复组 ' + dupN + ' 个</b>' : '') + '</div>';
       H += '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:2px 6px;margin-top:4px;font-size:10px;color:' + o.ink + ';font-family:ui-monospace,monospace">';
       tk.forEach(function(t, idx) {
         H += '<div style="white-space:nowrap">' + String(idx + 1).padStart(2, "0") + '. ' + t.map(function(n){ return '<b>' + pad(n) + '</b>'; }).join(" ") + '</div>';
@@ -3857,7 +3860,7 @@ function renderRecommend(type, data) {
       H += '<div style="margin-top:5px;padding:4px 6px;background:#fff;border-radius:4px;font-size:10px;color:#666">共 ' + N + ' 组 = ' + bets + ' 注 = <b>' + cost + ' 元</b>（' + o.nm + '单注：' + payTxt + '）';
       H += '<span class="rec-row-copy" onclick="navigator.clipboard.writeText(\'' + plain.replace(/\n/g, "\\n") + '\')" style="display:inline-block;margin-left:8px">📋复制' + N + '组</span></div>';
 
-      /* ── 上期命中（用上期开奖之前的走势榜重建的那 21 组结算，无前视偏差）── */
+      /* ── 上期命中（用上期开奖之前的走势榜重建的那 N 组结算，无前视偏差）── */
       if (log.length) {
         var L0 = log[0], ht = [];
         for (var h3 = 0; h3 < levels.length; h3++) if (L0.cnt[levels[h3]] > 0) ht.push("中" + levels[h3] + "×" + L0.cnt[levels[h3]]);
@@ -3909,7 +3912,7 @@ function renderRecommend(type, data) {
     }
 
     if (cfg.type === "keno") {
-      _reHtml += _k21Card({ n: 5, chunk: true, single: true, k: 2, m: 2, nm: "选二", pay: { 2: 19 }, c: "#ad1457", ink: "#880e4f", bg1: "#fce4ec", bg2: "#fff8e1" });
+      _reHtml += _k21Card({ n: 5, chunk: true, single: true, pool: 10, k: 2, m: 2, nm: "选二", pay: { 2: 19 }, c: "#ad1457", ink: "#880e4f", bg1: "#fce4ec", bg2: "#fff8e1" });
       _reHtml += _k21Card({ k: 2, m: 3, nm: "选二", pay: { 2: 19 },                c: "#c62828", ink: "#b71c1c", bg1: "#ffebee", bg2: "#fff8e1" });
       _reHtml += _k21Card({ k: 3, m: 4, nm: "选三", pay: { 3: 52, 2: 3 },           c: "#ef6c00", ink: "#e65100", bg1: "#fff3e0", bg2: "#fffde7" });
       _reHtml += _k21Card({ k: 4, m: 5, nm: "选四", pay: { 4: 93, 3: 5, 2: 3 },      c: "#00695c", ink: "#004d40", bg1: "#e0f2f1", bg2: "#fff8e1" });
