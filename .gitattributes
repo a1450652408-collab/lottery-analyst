@@ -1,0 +1,24 @@
+# 行尾统一：入库是 LF，检出也是 LF
+#
+# 为什么要显式写 *.html text：
+#   core.autocrlf=true 对本仓库的 index.html 不生效（git ls-files --eol 显示 w/-text），
+#   不加这条规则时 CRLF 会被原样存进 blob，跟 CI(Linux) 存进去的 LF 版形成两份，
+#   历史膨胀、git diff 整个文件标红。
+#   验证：git hash-object index.html 与 git hash-object --no-filters index.html
+#         哈希相同 = 过滤没生效；不同 = 生效。
+* text=auto eol=lf
+*.html text eol=lf
+*.htm  text eol=lf
+
+# 二进制，不参与行尾转换
+*.pyc  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.woff binary
+*.woff2 binary
+*.zip  binary
+*.xlsx binary
+*.pdf  binary
