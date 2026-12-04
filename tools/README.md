@@ -8,12 +8,40 @@ node tools/_id_check.js        # ② id 定义 vs getElementById 引用
 node tools/_verify_k21.js      # ③ 抽真实 _k21Card 源码跑 5 张榜单卡
 node tools/_tw_verify.js       # ④ 复核「选二~选五·每档两组」8 注号码
 node tools/_runtime_check.js   # ⑤ 真浏览器跑 10 彩种（需先起 8765 端口）
+node tools/_ci_check.js        # ⑥ CI 依赖：workflow 引用的脚本是否真的入库
 ```
+
+## 改过 workflow 就必须跑 ⑥
+
+`_ci_check.js` 检查 `.github/workflows/` 里每一行 `python3 xxx.py` / `node xxx.js`：
+文件在不在工作区、**有没有真的进 HEAD 提交树**（`git cat-file -e HEAD:<path>`）、
+Python 的 `from X import` 能否解析到本地模块。
+
+**来历**：2026-11-30 的提交给 workflow 加了 `python3 scripts/kopt.py`，
+但 kopt.py 从未 `git add` —— 本地跑得好好的，云端 checkout 没有这个文件，
+Python 报 `can't open file` 退出码 2，后续「校验 + 提交推送」全跳过，
+自动更新连续挂了 4 天（Actions #1662~#1684）。当时体检只查了 HTML/JS/截图，
+完全没有查 CI 依赖链。这个脚本就是补那道盲区。
+
+两种错误它都能抓（都做过反向验证）：
+```
+✗ 工作区没有这个文件：scripts/__ghost__.py
+✗ 未入库（HEAD 树里没有，云端 checkout 会缺）：scripts/__ghost2__.py
+```
+
+坑点备忘：判断「是否入库」不能用 `execSync` 的返回值 —— `git cat-file -e` 成功时输出空字符串，
+而 `""` 是 falsy，会把「在库里」全部误判成「不在库里」。必须 `execFileSync` + try/catch。
 
 ## 日常三连
 
 ```bash
 node tools/_html_check.js && node tools/_verify_k21.js && node tools/_runtime_check.js
+```
+
+动了 `.github/workflows/` 或新增脚本后，额外加一条：
+
+```bash
+node tools/_ci_check.js
 ```
 
 `_runtime_check.js` 要先起本地服务：
