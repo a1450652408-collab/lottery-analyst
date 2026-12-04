@@ -1,0 +1,184 @@
+{
+  "generated_at": "2026-12-04T14:53:49+08:00",
+  "model": "KOPT v1.0",
+  "source": {
+    "file": "data/kl8_500.json",
+    "periods": 1500,
+    "latest": "2026323",
+    "latest_date": "2026-12-03",
+    "oldest": "2022229"
+  },
+  "L1_detection": {
+    "chi2": 55.163,
+    "df": 79,
+    "p_value": 0.981,
+    "z_repeat": -0.663,
+    "repeat_rate_after_hit": 24.857,
+    "repeat_rate_after_miss": 25.048,
+    "z_neighbor": 0.575,
+    "neighbor_rate": 25.082,
+    "baseline_rate": 24.937,
+    "threshold": 0.000313,
+    "gate_open": false,
+    "verdict": "无统计显著偏离，p̂ 锁定 0.25"
+  },
+  "L2_params": {
+    "mode": "uniform",
+    "kappa": 200,
+    "sum_check": 20.0,
+    "max_abs_dev_from_025": 0.0
+  },
+  "L3_optimal": [
+    {
+      "budget": 120,
+      "by_probability": {
+        "k": 5,
+        "structure": "单式",
+        "notes": 60,
+        "cost": 120,
+        "p_hit": 0.03796838,
+        "interval": 26.34,
+        "jackpot": 1000,
+        "jackpot_ev": 37.97,
+        "expected_return": 68.3,
+        "rtp": 0.5693
+      },
+      "by_jackpot_ev": {
+        "k": 5,
+        "structure": "单式",
+        "notes": 60,
+        "cost": 120,
+        "p_hit": 0.03796838,
+        "interval": 26.34,
+        "jackpot": 1000,
+        "jackpot_ev": 37.97,
+        "expected_return": 68.3,
+        "rtp": 0.5693
+      }
+    },
+    {
+      "budget": 252,
+      "by_probability": {
+        "k": 5,
+        "structure": "单式",
+        "notes": 126,
+        "cost": 252,
+        "p_hit": 0.07807069,
+        "interval": 12.81,
+        "jackpot": 1000,
+        "jackpot_ev": 78.07,
+        "expected_return": 143.5,
+        "rtp": 0.5693
+      },
+      "by_jackpot_ev": {
+        "k": 5,
+        "structure": "单式",
+        "notes": 126,
+        "cost": 252,
+        "p_hit": 0.07807069,
+        "interval": 12.81,
+        "jackpot": 1000,
+        "jackpot_ev": 78.07,
+        "expected_return": 143.5,
+        "rtp": 0.5693
+      }
+    },
+    {
+      "budget": 504,
+      "by_probability": {
+        "k": 5,
+        "structure": "单式",
+        "notes": 252,
+        "cost": 504,
+        "p_hit": 0.15004634,
+        "interval": 6.66,
+        "jackpot": 1000,
+        "jackpot_ev": 150.05,
+        "expected_return": 286.9,
+        "rtp": 0.5693
+      },
+      "by_jackpot_ev": {
+        "k": 5,
+        "structure": "单式",
+        "notes": 252,
+        "cost": 504,
+        "p_hit": 0.15004634,
+        "interval": 6.66,
+        "jackpot": 1000,
+        "jackpot_ev": 150.05,
+        "expected_return": 286.9,
+        "rtp": 0.5693
+      }
+    },
+    {
+      "budget": 1000,
+      "by_probability": {
+        "k": 5,
+        "structure": "单式",
+        "notes": 500,
+        "cost": 1000,
+        "p_hit": 0.27571214,
+        "interval": 3.63,
+        "jackpot": 1000,
+        "jackpot_ev": 275.71,
+        "expected_return": 569.3,
+        "rtp": 0.5693
+      },
+      "by_jackpot_ev": {
+        "k": 10,
+        "structure": "单式",
+        "notes": 500,
+        "cost": 1000,
+        "p_hit": 5.61e-05,
+        "interval": 17823.92,
+        "jackpot": 5000000,
+        "jackpot_ev": 280.52,
+        "expected_return": 569.8,
+        "rtp": 0.5698
+      }
+    },
+    {
+      "budget": 1976,
+      "by_probability": {
+        "k": 5,
+        "structure": "单式",
+        "notes": 988,
+        "cost": 1976,
+        "p_hit": 0.47133016,
+        "interval": 2.12,
+        "jackpot": 1000,
+        "jackpot_ev": 471.33,
+        "expected_return": 1124.9,
+        "rtp": 0.5693
+      },
+      "by_jackpot_ev": {
+        "k": 10,
+        "structure": "单式",
+        "notes": 988,
+        "cost": 1976,
+        "p_hit": 0.00011086,
+        "interval": 9020.45,
+        "jackpot": 5000000,
+        "jackpot_ev": 554.3,
+        "expected_return": 1126.0,
+        "rtp": 0.5698
+      }
+    }
+  ],
+  "L4_metrics": {
+    "brier_baseline": 0.1875,
+    "skill_score": 0.0,
+    "skill_note": "本模型不预测号码，技能分恒为 0；若显著为正说明过拟合",
+    "dispersion": {
+      "n_blocks": 10,
+      "block_size": 150,
+      "p_median": 0.9561,
+      "p_min": 0.6846,
+      "dispersion_ratio": 0.931,
+      "ks": 0.6846,
+      "ks_crit_05": 0.4301,
+      "verdict": "欠离散：号码分布比 iid 更均匀，热号/冷号策略更无效（不是可利用信号）"
+    }
+  },
+  "note": "KOPT 只优化配置（玩法/注数/结构），不预测号码。期望回收恒为投入 × RTP，长期不可能为正。"
+}

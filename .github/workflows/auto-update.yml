@@ -56,7 +56,12 @@ jobs:
           python3 scripts/digit_deep_analysis.py
 
       # ========== 3b. KOPT 配置优化（偏离检测 + 预算最优解，只说真话）==========
+      # continue-on-error：KOPT 只是生成分析报告(data/kopt_result.json)，不该阻塞开奖数据入库。
+      # 2026-11-30 起的教训：kopt.py 当时漏提交、云端 checkout 没有此文件 →
+      # `python3 scripts/kopt.py` 报 can't open file 退出码 2 → 后续「校验+提交推送」全被跳过，
+      # 网站连续多天「数据陈旧」（Actions 记录里 #1662~#1684 连续失败即此因）。
       - name: KOPT configuration optimizer (快乐8)
+        continue-on-error: true
         run: python3 scripts/kopt.py
 
       - name: Archive recommendations (历史归档 + 橙紫卡命中)
