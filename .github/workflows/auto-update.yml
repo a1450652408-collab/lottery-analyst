@@ -92,16 +92,36 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          PUSH_URL="https://${PAT}@github.com/a1450652408-collab/lottery-analyst.git"
+          # token 兜底链：优先 WORKFLOW_PAT（能触发下游 workflow），
+          # 为空或过期时回退到内置 GITHUB_TOKEN —— 不让一个 secret 的寿命决定整条流水线的生死。
+          TOKEN="${PAT:-$GH_TOKEN}"
+          if [ -z "$TOKEN" ]; then
+            echo "✗ WORKFLOW_PAT 与 GITHUB_TOKEN 都不可用，无法推送"
+            exit 1
+          fi
+          PUSH_URL="https://x-access-token:${TOKEN}@github.com/a1450652408-collab/lottery-analyst.git"
 
-          # === 先拉取远程避免冲突（autostash 自动暂存脚本生成的文件变更）===
-          git pull --rebase --autostash "$PUSH_URL" master
+          # 先拉取远程避免冲突（autostash 自动暂存脚本生成的文件变更）；网络抖动重试 3 次
+          PULL_OK=0
+          for i in 1 2 3; do
+            if git pull --rebase --autostash "$PUSH_URL" master; then PULL_OK=1; break; fi
+            echo "⚠ pull 第 $i 次失败，3 秒后重试"
+            git rebase --abort >/dev/null 2>&1 || true
+            sleep 3
+          done
+          [ "$PULL_OK" = "1" ] || { echo "✗ pull 三次均失败"; exit 1; }
 
-          # === 提交数据变化（全量 add，确保 index.html / deploy / data 一起入库）===
+          # 全量 add，确保 index.html / deploy / data 一起入库
           git add -A
           if ! git diff --staged --quiet; then
             git commit -m "data: auto-update $(date +%Y-%m-%d)"
-            git push "$PUSH_URL" master
+            PUSH_OK=0
+            for i in 1 2 3; do
+              if git push "$PUSH_URL" master; then PUSH_OK=1; break; fi
+              echo "⚠ push 第 $i 次失败，5 秒后重试"
+              sleep 5
+            done
+            [ "$PUSH_OK" = "1" ] || { echo "✗ push 三次均失败"; exit 1; }
             echo "✅ 数据已更新并推送"
           else
             echo "📭 数据无变化"
