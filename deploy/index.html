@@ -5066,6 +5066,18 @@ function renderRecommend(type, data) {
       if (_x4Data.length < 10) _x4Data = data.slice(0, Math.min(50, data.length));
       var _x4Period = _x4Data.length;
 
+      /* 走势档的锚点：当月 1 号之前的那一期。原来写死 _trendCalc(data, 0) = 用今天这期建榜，
+         结果推荐号每天开奖后就变一趟，而卡面上写的是「每月1注×30天 · 每月初换号」——
+         两者矛盾。更糟的是「本月追号详情」每天用新号把整月已开奖日重算一遍，
+         12-03 的「中4 ¥93」是 12-05 才选出来的号去对的奖，纯事后诸葛。
+         注意不能用 _x4Data.length 当偏移：_x4Data 最多只收 50 期、且跳过了当月那几期，
+         它的下标跟 data 不对应（踩过：算出 2026274 而不是 2026320）。直接扫 data 找第一个上月期号。 */
+      var _x4Off = 0;
+      for (var _o4 = 0; _o4 < data.length; _o4++) {
+        var _od4 = (data[_o4] && data[_o4].d) ? String(data[_o4].d).slice(0, 7) : '';
+        if (_od4 && _od4 < _ym4) { _x4Off = _o4; break; }
+      }
+
       var _x4F30 = {};
       for (var _x4n = 1; _x4n <= 80; _x4n++) _x4F30[_x4n] = 0;
       for (var _j4b = 0; _j4b < Math.min(30, _x4Period); _j4b++) {
@@ -5098,7 +5110,12 @@ function renderRecommend(type, data) {
       var _x4PicksHot = _x4PickBy(_x4F30, _x4Win, "hot");
       var _x4PicksWarm = _x4PickBy(_x4F30, _x4Win, "warm");
 
-      /* 走势档：每区（20 个号）取形状数最多的那一个，窗口与走势图同为 30 期 */
+      /* 走势档：每区（20 个号）取形状数最多的那一个，窗口与走势图同为 30 期。
+         注意：_trendCalc 里「重号」项是 rp = cur[n] ? 1 : 0，锚点期开出的号天然 +1 分，
+         而「重号」是五种形状里最容易踩中的一种，所以每区最高分几乎总是上期号 ——
+         全历史 1470 期实测：4 码全为上期号 860 期（58.5%），平均每期含 3.52 个重号。
+         这不是数据出错，是评分口径的必然结果：形状数排序天然偏好重号。
+         「避重」档把漏 0（上期刚开）的号整段排除，用来对照「每区铺开」和「重号」两种打法。 */
       function _x4PickTrend(off) {
         var T = _trendCalc(data, off), out = [];
         for (var zi = 0; zi < 4; zi++) {
@@ -5109,15 +5126,34 @@ function renderRecommend(type, data) {
         out.sort(function (a, b) { return a - b; });
         return out;
       }
-      var _x4PicksTrend = _x4PickTrend(0);
-      var _x4TB = _trendBuild(data), _x4TS = _x4TB.s, _x4TD = _x4TB.det;
+      function _x4PickNoRep(off) {
+        var T = _trendCalc(data, off), out = [];
+        for (var zi = 0; zi < 4; zi++) {
+          var z = _x4Zones[zi], best = 0;
+          for (var nn = z[0]; nn <= z[1]; nn++) {
+            if (T.det[nn] && T.det[nn].gap === 0) continue;
+            if (!best || _trendCmp(nn, best, T) < 0) best = nn;
+          }
+          out.push(best || z[0]);
+        }
+        out.sort(function (a, b) { return a - b; });
+        return out;
+      }
+      var _x4PicksTrend = _x4PickTrend(_x4Off);
+      var _x4PicksNoRep = _x4PickNoRep(_x4Off);
+      /* 展示用的「形N 漏M」必须与选号同一张表，否则号是上月榜选的、分是今天榜算的，对不上 */
+      var _x4TB = _trendCalc(data, _x4Off), _x4TS = _x4TB.s, _x4TD = _x4TB.det;
+      /* 定号期（= 上月最后一期）的开奖集合：用来如实标出「本注与定号期重合几个」。
+         走势档的重号项 rp 就是对着这一期算的，所以重合几个 = 有几个是靠「重号」这一种形状被选中的。 */
+      var _x4AncSet = {};
+      getNums(data[_x4Off] || {}).forEach(function(n) { _x4AncSet[n] = 1; });
 
       /* 快乐8「选四」官方奖金（1注2元）：中4=93, 中3=5, 中2=3 */
       function _x4Prize(h) { return h >= 4 ? 93 : h === 3 ? 5 : h === 2 ? 3 : 0; }
 
       /* 49 个月实测：不重叠 30 期一块，每块只用之前 30 期选号（无前视偏差） */
       function _x4New0() { return { n: 0, h4: 0, prize: 0, win: 0, h3: 0, h2: 0 }; }
-      var _x4BT = { hot: _x4New0(), warm: _x4New0(), trend: _x4New0() };
+      var _x4BT = { hot: _x4New0(), warm: _x4New0(), trend: _x4New0(), norep: _x4New0() };
       (function() {
         var W = 30, s = 29;
         while (s + W < data.length) {
@@ -5126,22 +5162,25 @@ function renderRecommend(type, data) {
             var ns = getNums(data[j]);
             for (var t = 0; t < ns.length; t++) cnt[ns[t]] = (cnt[ns[t]] || 0) + 1;
           }
-          var pH = _x4PickBy(cnt, W, "hot"), pW = _x4PickBy(cnt, W, "warm"), pT = _x4PickTrend(s + 1);
-          var zH = 0, zW = 0, zT = 0, c4h = 0, c4w = 0, c3h = 0, c3w = 0, c2h = 0, c2w = 0,
-              c4t = 0, c3t = 0, c2t = 0;
+          var pH = _x4PickBy(cnt, W, "hot"), pW = _x4PickBy(cnt, W, "warm"), pT = _x4PickTrend(s + 1),
+              pN = _x4PickNoRep(s + 1);
+          var zH = 0, zW = 0, zT = 0, zN = 0, c4h = 0, c4w = 0, c3h = 0, c3w = 0, c2h = 0, c2w = 0,
+              c4t = 0, c3t = 0, c2t = 0, c4n = 0, c3n = 0, c2n = 0;
           for (var k = 0; k < 30; k++) {
             var jj = s - k;
             if (jj < 0) break;
-            var dr = getNums(data[jj]), hh = 0, hw = 0, ht = 0;
+            var dr = getNums(data[jj]), hh = 0, hw = 0, ht = 0, hn = 0;
             for (var q = 0; q < 4; q++) {
               if (dr.indexOf(pH[q]) >= 0) hh++;
               if (dr.indexOf(pW[q]) >= 0) hw++;
               if (dr.indexOf(pT[q]) >= 0) ht++;
+              if (dr.indexOf(pN[q]) >= 0) hn++;
             }
-            zH += _x4Prize(hh); zW += _x4Prize(hw); zT += _x4Prize(ht);
+            zH += _x4Prize(hh); zW += _x4Prize(hw); zT += _x4Prize(ht); zN += _x4Prize(hn);
             if (hh === 4) c4h++; else if (hh === 3) c3h++; else if (hh === 2) c2h++;
             if (hw === 4) c4w++; else if (hw === 3) c3w++; else if (hw === 2) c2w++;
             if (ht === 4) c4t++; else if (ht === 3) c3t++; else if (ht === 2) c2t++;
+            if (hn === 4) c4n++; else if (hn === 3) c3n++; else if (hn === 2) c2n++;
           }
           _x4BT.hot.n++; _x4BT.hot.prize += zH; _x4BT.hot.h4 += c4h; _x4BT.hot.h3 += c3h; _x4BT.hot.h2 += c2h;
           if (zH > 60) _x4BT.hot.win++;
@@ -5149,6 +5188,8 @@ function renderRecommend(type, data) {
           if (zW > 60) _x4BT.warm.win++;
           _x4BT.trend.n++; _x4BT.trend.prize += zT; _x4BT.trend.h4 += c4t; _x4BT.trend.h3 += c3t; _x4BT.trend.h2 += c2t;
           if (zT > 60) _x4BT.trend.win++;
+          _x4BT.norep.n++; _x4BT.norep.prize += zN; _x4BT.norep.h4 += c4n; _x4BT.norep.h3 += c3n; _x4BT.norep.h2 += c2n;
+          if (zN > 60) _x4BT.norep.win++;
           s += 30;
         }
       })();
@@ -5160,29 +5201,50 @@ function renderRecommend(type, data) {
           + '">' + label + '</span>';
       }
 
+      function _x4Name(mode) {
+        return mode === "warm" ? "最温" : (mode === "norep" ? "避重" : (mode === "hot" ? "最热" : "走势"));
+      }
+      var _x4IsTrend = function(m) { return m === "trend" || m === "norep"; };
+      var _x4OffP = (data[_x4Off] && data[_x4Off].p) || '';
+
       function _x4Body(mode) {
-        var picks = (mode === "warm") ? _x4PicksWarm : (mode === "trend" ? _x4PicksTrend : _x4PicksHot);
+        var picks = (mode === "warm") ? _x4PicksWarm
+          : (mode === "trend" ? _x4PicksTrend : (mode === "norep" ? _x4PicksNoRep : _x4PicksHot));
+        var isTrend = _x4IsTrend(mode);
+        var repN = 0;
+        picks.forEach(function(n) { if (_x4AncSet[n]) repN++; });
         var bt = _x4BT[mode] || { n: 0, h4: 0, prize: 0, win: 0 };
         var avg = bt.n ? bt.prize / bt.n : 0;
         var net = avg - 60;
         var h = '';
         h += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;margin:2px 0 5px">';
         h += _x4Pill("trend", "走势", mode);
+        h += _x4Pill("norep", "避重", mode);
         h += _x4Pill("hot", "最热", mode);
         h += _x4Pill("warm", "最温", mode);
-        h += '<span style="font-size:9px;color:#78909c;margin-left:2px">口径：近 ' + _x4Win + ' 期' + (mode === "trend" ? '形状数（重号·邻号·连号延长·斜连·连出）' : '出现次数') + '</span>';
+        h += '<span style="font-size:9px;color:#78909c;margin-left:2px">口径：近 ' + _x4Win + ' 期'
+          + (mode === "trend" ? '形状数（重号·邻号·连号延长·斜连·连出）'
+            : (mode === "norep" ? '形状数，且排除上期刚开的号' : '出现次数')) + '</span>';
         h += '</div>';
         h += '<div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0">';
         picks.forEach(function(n) { h += '<span class="ball r">' + String(n).padStart(2, "0") + '</span>'; });
         h += '</div>';
         h += '<div style="font-size:9px;color:#546e7a;margin:1px 0 3px">';
         h += picks.map(function(n) {
-          return String(n).padStart(2, "0") + (mode === "trend"
+          return String(n).padStart(2, "0") + (isTrend
             ? ' 形' + (_x4TS[n] || 0) + ' 漏' + ((_x4TD[n] && _x4TD[n].gap) || 0)
             : ' 出' + (_x4F30[n] || 0) + '次');
         }).join(' · ');
-        h += (mode === "trend") ? '　形状数 / 当前遗漏</div>' : '　理论 ' + _x4Exp.toFixed(1) + ' 次</div>';
+        h += (isTrend) ? '　形状数 / 当前遗漏</div>' : '　理论 ' + _x4Exp.toFixed(1) + ' 次</div>';
+        if (isTrend) {
+          h += '<div style="font-size:9px;color:' + (mode === "trend" && repN >= 3 ? '#c62828' : '#78909c') + ';margin:-1px 0 2px">'
+            + (mode === "trend"
+              ? '与定号期重合 <b>' + repN + '</b> 个（重号最好踩，每区最高分几乎总是它）'
+              : '与定号期重合 <b>0</b> 个（整注避开漏 0）')
+            + '</div>';
+        }
         h += '<div style="margin:2px 0"><b>每月1注×30天=60元</b> · 每月初换号 · 中4=93 / 中3=5 / 中2=3</div>';
+        h += '<div style="font-size:9px;color:#78909c;margin:-1px 0 2px">定号锚点 ' + _x4OffP + '（' + String((data[_x4Off] && data[_x4Off].d) || '').slice(5) + '）· 整月不变，不是每天重选</div>';
         h += '<div style="margin-top:5px;border-top:1px dashed #80deea;padding-top:4px">';
         h += '<div style="font-size:10px;font-weight:700;color:#00838f;margin-bottom:2px">📊 ' + bt.n + ' 个月实测（不重叠 · 每块固定 4 号追 30 期）</div>';
         h += '<div style="font-size:9px;color:#37474f;line-height:1.75">';
@@ -5194,68 +5256,64 @@ function renderRecommend(type, data) {
           ? '<div style="font-size:9px;color:#c62828;margin-top:4px;line-height:1.6">⚠️ 温号 = 出现次数最贴近理论值 = 最像纯随机。它不制造优势，只制造"看起来有章法"的错觉；换任何窗口都比不过随机基准。</div>'
           : (mode === "trend"
             ? '<div style="font-size:9px;color:#00695c;margin-top:4px;line-height:1.6">⚠️ 形状数 = 这个号在图上踩中了几种形状（重号 / 邻号 / 连号延长 / 斜连 / 连出），踩中几种就是几分，0~5，没有权重、没有遗漏、没有区间热度。回测 1469 期，top20 平均命中 4.98 个，随机 5.00 —— 它不制造优势，只让选号跟图上的形态一一对应。</div>'
-            : '<div style="font-size:9px;color:#e65100;margin-top:4px;line-height:1.6">⚠️ 热号的优势只在短窗口里冒头，换成长窗口就消失。上面这个"多中几次"，是 49 个月里的一次运气，不是稳定优势。</div>');
+            : (mode === "norep"
+              ? '<div style="font-size:9px;color:#00695c;margin-top:4px;line-height:1.6">⚠️ 避重档只是把「漏 0」的号整段排除，让 4 码真正铺开在 4 个区、一个都不跟上期重复。它不提高中奖率：两个档的中4 次数都落在随机波动范围内，谁多谁少都不构成优势。</div>'
+              : '<div style="font-size:9px;color:#e65100;margin-top:4px;line-height:1.6">⚠️ 热号的优势只在短窗口里冒头，换成长窗口就消失。上面这个"多中几次"，是 49 个月里的一次运气，不是稳定优势。</div>'));
         h += '<div class="rec-copy" onclick="navigator.clipboard.writeText(\'' + picks.join(' ') + '\')" style="text-align:right;font-size:10px;cursor:pointer;color:#999;padding:2px 4px;user-select:none">📋复制</div>';
 
-        /* 每日追号详情（localStorage，按模式分开存，次月自动清零） */
+        /* 本月追号详情：picks 现在整月恒定（锚点 = 上月最后一期），所以直接按开奖数据结算即可。
+           原来是 localStorage 存的，且号码一变就整月清零重算 —— 而旧代码的 picks 每天开奖后都变，
+           于是「12-03 中4 ¥93」其实是用 12-05 才选出来的号去对 12-03 的奖，典型的事后诸葛。
+           现在不写盘、不回填，只做一次结算：算出来多少就是多少。 */
         (function() {
-          var _chKey4 = 'kl8_x4_chase_v1_' + mode;
-          var _ch4 = null;
-          try { _ch4 = JSON.parse(localStorage.getItem(_chKey4)); } catch (e) {}
-          var _numsStr4 = picks.join(',');
-          if (!_ch4 || _ch4.month !== _ym4 || _ch4.numbers !== _numsStr4) {
-            _ch4 = { month: _ym4, numbers: _numsStr4, recs: {} };
-          }
-          var _found4 = 0;
-          try {
-            for (var _di4 = 0; _di4 < data.length; _di4++) {
-              var _it4b = data[_di4];
-              if (!_it4b || !_it4b.d) continue;
-              var _dStr4 = _it4b.d.slice(0, 10);
-              if (_dStr4.slice(0, 7) !== _ym4) continue;
-              if (_ch4.recs[_dStr4]) continue;
-              var _draw4 = getNums(_it4b);
-              if (!_draw4 || !_draw4.length) continue;
-              var _hit4 = 0, _hitNs4 = [];
-              for (var _h4 = 0; _h4 < 4; _h4++) {
-                if (_draw4.indexOf(picks[_h4]) >= 0) { _hit4++; _hitNs4.push(picks[_h4]); }
-              }
-              _ch4.recs[_dStr4] = { h: _hit4, p: _x4Prize(_hit4), hn: _hitNs4 };
-              _found4++;
+          var _recs4 = {}, _dates4 = [], _di4;
+          for (_di4 = 0; _di4 < data.length; _di4++) {
+            var _it4b = data[_di4];
+            if (!_it4b || !_it4b.d) continue;
+            var _dStr4 = String(_it4b.d).slice(0, 10);
+            if (_dStr4.slice(0, 7) !== _ym4) { if (_dates4.length) break; continue; }
+            var _draw4 = getNums(_it4b);
+            if (!_draw4 || !_draw4.length) continue;
+            var _hit4 = 0, _hitNs4 = [];
+            for (var _h4 = 0; _h4 < 4; _h4++) {
+              if (_draw4.indexOf(picks[_h4]) >= 0) { _hit4++; _hitNs4.push(picks[_h4]); }
             }
-          } catch (e) {}
-          if (_found4 > 0) { try { localStorage.setItem(_chKey4, JSON.stringify(_ch4)); } catch (e) {} }
+            _recs4[_dStr4] = { h: _hit4, p: _x4Prize(_hit4), hn: _hitNs4 };
+            _dates4.push(_dStr4);
+          }
+          _dates4.sort();
 
-          var _dates4 = Object.keys(_ch4.recs).sort();
           if (_dates4.length > 0) {
             var _tot4 = 0, _win4 = 0;
             h += '<div style="margin-top:5px;border-top:1px dashed #80deea;padding-top:4px">';
-            h += '<div style="font-size:10px;font-weight:700;color:#00838f;margin-bottom:2px">📋 本月追号详情（' + _ym4 + ' · ' + (mode === "warm" ? "最温" : (mode === "trend" ? "走势" : "最热")) + '）</div>';
+            h += '<div style="font-size:10px;font-weight:700;color:#00838f;margin-bottom:2px">📋 本月追号详情（' + _ym4 + ' · ' + _x4Name(mode) + '）</div>';
             h += '<table style="width:100%;font-size:9px;border-collapse:collapse">';
             h += '<tr style="background:#e0f7fa"><th style="padding:1px 3px;text-align:left;width:38px">日期</th><th style="padding:1px 3px;text-align:center;width:28px">中</th><th style="padding:1px 3px;text-align:left">命中号码</th><th style="padding:1px 3px;text-align:right;width:32px">奖金</th></tr>';
             for (var _d4 = 0; _d4 < _dates4.length; _d4++) {
-              var _dd4 = _dates4[_d4], _r4 = _ch4.recs[_dd4];
+              var _dd4 = _dates4[_d4], _r4 = _recs4[_dd4];
               _tot4 += _r4.p; if (_r4.p > 0) _win4++;
               var _c4 = _r4.h >= 4 ? '#00695c' : _r4.h === 3 ? '#e65100' : _r4.h === 2 ? '#2e7d32' : '#bbb';
               h += '<tr><td style="padding:1px 3px;color:#666">' + _dd4.slice(5) + '</td>';
               h += '<td style="padding:1px 3px;text-align:center;color:' + _c4 + ';font-weight:' + (_r4.h > 0 ? '700' : '400') + '">' + (_r4.h > 0 ? '中' + _r4.h : '-') + '</td>';
-              h += '<td style="padding:1px 3px;color:' + _c4 + '">' + (_r4.hn.length > 0 ? _r4.hn.join(',') : '-') + '</td>';
+              h += '<td style="padding:1px 3px;text-align:left;color:' + _c4 + '">' + (_r4.hn.length > 0 ? _r4.hn.join(',') : '-') + '</td>';
               h += '<td style="padding:1px 3px;text-align:right;color:' + (_r4.p > 0 ? '#2e7d32' : '#ccc') + '">' + (_r4.p > 0 ? '+' + _r4.p : '-') + '</td></tr>';
             }
             var _net4 = _tot4 - _dates4.length * 2;
-            h += '<tr style="background:#e0f7fa;font-weight:700"><td style="padding:2px 3px;color:#333">合计</td>';
-            h += '<td style="padding:2px 3px;text-align:center;color:#00838f">' + _dates4.length + '天 · 中奖' + _win4 + '天</td>';
-            h += '<td style="padding:2px 3px;color:#00838f">¥' + _tot4 + '</td>';
+            h += '<tr style="background:#e0f7fa;font-weight:700"><td colspan="2" style="padding:2px 3px;text-align:left;color:#333">合计 ' + _dates4.length + ' 天</td>';
+            h += '<td style="padding:2px 3px;text-align:right;color:#00838f">¥' + _tot4 + '</td>';
             h += '<td style="padding:2px 3px;text-align:right;color:' + (_net4 >= 0 ? '#2e7d32' : '#c62828') + '">' + (_net4 >= 0 ? '+' : '') + _net4 + '</td></tr>';
-            h += '</table></div>';
+            h += '</table>';
+            h += '<div style="font-size:8px;color:#90a4ae;margin-top:2px">4 码整月不变（' + picks.join('/') + '）· 中奖 ' + _win4 + ' 天 · 净 = 回款 − 天数×2 元</div>';
+            h += '</div>';
           }
         })();
         return h;
       }
 
-      var _x4InitMode = (window._x4Mode === "warm") ? "warm" : (window._x4Mode === "hot" ? "hot" : "trend");
+      function _x4Norm(m) { return (m === "warm" || m === "hot" || m === "norep") ? m : "trend"; }
+      var _x4InitMode = _x4Norm(window._x4Mode);
       window._x4Switch = function(m) {
-        window._x4Mode = (m === "warm") ? "warm" : (m === "hot" ? "hot" : "trend");
+        window._x4Mode = _x4Norm(m);
         var box = document.getElementById("x4Body");
         if (!box) return;
         try { box.innerHTML = _x4Body(window._x4Mode); } catch (e) {}
