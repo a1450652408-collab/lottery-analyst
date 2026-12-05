@@ -1558,7 +1558,10 @@ body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-s
    这样不会动到 border-left 那根 3px 彩条（直接写 border 会把左边框压成同样粗细）。 */
 .rec-card{background:#fff;padding:10px;border-radius:10px;margin-bottom:14px;box-shadow:0 2px 6px rgba(0,0,0,.08),0 0 0 2px rgba(0,0,0,.11);border-left:3px solid var(--red)}
 .rec-card:nth-child(2){border-left-color:var(--orange)}
-.rec-card .rec-header{font-size:11px;color:var(--sub);font-weight:700;margin-bottom:4px}
+/* 卡片标题：黑、13px、加粗。原来 11px + #999，跟正文（#333 / 10px）比既浅又细，
+   一眼扫过去像注脚。这里做成全局规则（有些 rec-header 挂在 .card 下、不在 .rec-card 里，
+   比如「深度分析」），所以不再写 .rec-card .rec-header 这种带作用域的。 */
+.rec-header{font-size:13px;color:#111;font-weight:700;line-height:1.45;margin-bottom:5px;text-wrap:balance}
 .rec-card .rec-balls{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:4px}
 .rec-card .rec-reason{font-size:10px;color:var(--sub);line-height:1.5}
 .rec-card .rec-row{display:flex;align-items:center;gap:4px;margin:2px 0;font-size:11px;flex-wrap:wrap}
@@ -1659,7 +1662,6 @@ body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-s
 .hot-grid .num.cold{background:radial-gradient(circle at 35% 35%,#64b5f6,#1565c0);box-shadow:0 2px 6px rgba(33,150,243,.3)}
 .dantuo-card{background:#fff;padding:10px;border-radius:10px;margin-bottom:8px;box-shadow:0 1px 4px rgba(0,0,0,.06);border-left:3px solid var(--orange)}
 .dantuo-card:nth-child(2){border-left-color:var(--purple)}
-.dantuo-card .rec-header{font-size:11px;color:var(--sub);font-weight:700;margin-bottom:4px}
 .dantuo-card .dt-row{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12px}
 .dantuo-card .dt-label{font-weight:600;min-width:40px;color:#666}
 .dantuo-card .dt-balls{display:flex;flex-wrap:wrap;gap:3px}
@@ -1906,7 +1908,7 @@ table.kl8tr td.tp{background:#1565c0;color:#fff;font-weight:700}
   </div>
   <!-- 🔬 数字彩深度分析 -->
   <div class="card" id="deepAnalysisCard" style="display:none;border-left:3px solid #1a237e;margin-top:6px">
-    <div class="rec-header" style="color:#1a237e;font-weight:700">🔬 深度分析（7因子模型·滚动回测调优）</div>
+    <div class="rec-header">🔬 深度分析（7因子模型·滚动回测调优）</div>
     <div id="deepAnalysisContent"></div>
   </div>
 </div>
@@ -3382,7 +3384,7 @@ function renderRecommend(type, data) {
   /* 数字彩大小预测 */
   if (rec.sizePredict && rec.sizePredict.length > 0) {
     var spHtml = '<div class="rec-card" style="background:#fff8e1;border-left:3px solid #ffc107;margin:8px 0">';
-    spHtml += '<div class="rec-header" style="color:#f57f17;font-weight:700">📏 大小预测 (≈随机50%)</div>';
+    spHtml += '<div class="rec-header">📏 大小预测 (≈随机50%)</div>';
     spHtml += '<div class="rec-balls">';
     rec.sizePredict.forEach(function(sp) {
       var bg = sp.predict === '大' ? '#e53935' : '#1565c0';
@@ -4270,7 +4272,7 @@ function renderRecommend(type, data) {
       _reHtml += '</div>';
 
       if (isStrong) {
-        _reHtml += '<div class="rec-header" style="font-size:13px;margin-top:4px"><span style="display:inline-block;background:#e65100;color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;margin-right:4px">🎯 25万</span>选九 ' + _j9N + ' 注单式·信号强出击（' + _j9MoneyStr + ' 元/次）</div>';
+        _reHtml += '<div class="rec-header" style="margin-top:4px"><span style="display:inline-block;background:#e65100;color:#fff;border-radius:4px;padding:1px 6px;font-size:10px;margin-right:4px">🎯 25万</span>选九 ' + _j9N + ' 注单式·信号强出击（' + _j9MoneyStr + ' 元/次）</div>';
 
         _reHtml += '<div style="margin:4px 0;padding:3px 5px;background:#fff;border-radius:4px;line-height:2">';
         _reHtml += '<span style="font-size:10px;color:#e65100;font-weight:700">号池前20</span> <span style="font-size:9px;color:#aaa">全80号按近5期热度排序</span> ';
@@ -6224,7 +6226,7 @@ function renderRecommend(type, data) {
     };
 
     _reHtml += '<div class="rec-card" style="border-left-color:#00695c;background:linear-gradient(135deg,#e0f2f1,#b2dfdb)">';
-    _reHtml += '<div class="rec-header" style="color:#004d40">🎯 选八·50注（榜单前20里选号 · 100元/天）</div>';
+    _reHtml += '<div class="rec-header">🎯 选八·50注（榜单前20里选号 · 100元/天）</div>';
     _reHtml += '<div style="padding:4px 6px;font-size:10px;color:#333;line-height:1.6">';
     _reHtml += '<div style="margin-bottom:2px">📊 80 个号按<b>读图形态</b>（重号 / 邻号 / 连号延长 / 斜连 / 连出，踩中几种算几分，0~5 分没有权重）排序，<b>只取前 20 个</b>；再按榜单顺序切 4 段（每段 5 个），每注每段取 2 个 → 每段 10 种取法、全组合 10,000，均匀取 50 注 → 互不重复 · 每号出现 19~21 次 · 每天随走势图换号</div>';
     _reHtml += '<div style="margin-bottom:2px">🔥 第1段(1-5名): <span style="color:#c62828">' + _x10Top8.map(_x10pad).join(" ") + '</span> ｜ ❄ 第4段(16-20名): <span style="color:#1565c0">' + _x10Bot8.map(_x10pad).join(" ") + '</span></div>';
@@ -6349,7 +6351,7 @@ function renderRecommend(type, data) {
 
         if (_autoFiltered.length > 0 && _autoFiltered.length <= 3000) {
           _pHtml += '<div class="rec-card" style="border-left-color:#7b1fa2;margin:4px 0;background:#f3e5f5">';
-          _pHtml += '<div class="rec-header" style="color:#7b1fa2;font-weight:700">🤖 智能缩水结果（和值+跨度自动过滤）</div>';
+          _pHtml += '<div class="rec-header">🤖 智能缩水结果（和值+跨度自动过滤）</div>';
           var _copyArr = [];
           _pHtml += '<div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin:6px 0">';
           for (var _ai = 0; _ai < _autoFiltered.length; _ai++) {
@@ -6369,7 +6371,7 @@ function renderRecommend(type, data) {
           _pHtml += '</div>';
         } else if (_autoFiltered.length > 3000) {
           _pHtml += '<div class="rec-card" style="border-left-color:#7b1fa2;margin:4px 0;background:#f3e5f5">';
-          _pHtml += '<div class="rec-header" style="color:#7b1fa2;font-weight:700">🤖 智能缩水过滤后注数过多</div>';
+          _pHtml += '<div class="rec-header">🤖 智能缩水过滤后注数过多</div>';
           _pHtml += '<div style="font-size:10px;color:#999;margin-top:2px;text-align:center">当前组合 ' + _autoFiltered.length + ' 注，建议手动精选</div>';
           _pHtml += '</div>';
         }
