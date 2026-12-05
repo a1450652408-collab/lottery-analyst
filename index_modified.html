@@ -1552,11 +1552,11 @@ body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-s
 .hero-desc{font-size:12px;color:var(--sub);margin-bottom:10px}
 .rec-section{margin:10px 0}
 .rec-title{font-size:13px;font-weight:700;color:var(--red);margin-bottom:6px;display:flex;align-items:center}
-/* 卡片分隔：间距 8→14px + 阴影加重 + 补一圈 1px 描边。
+/* 卡片分隔：间距 8→14px + 阴影加重 + 2px 粗描边。
    原来 8px 间距 + rgba(.06) 阴影，两张浅色渐变卡（浅蓝/浅青）挨在一起会糊成一片，
-   手机上几乎分不清边界。描边用 box-shadow 的 0 0 0 1px ring 实现，
-   这样不会动到 border-left 那根 3px 彩条（直接写 border 会把左边框压成 1px）。 */
-.rec-card{background:#fff;padding:10px;border-radius:10px;margin-bottom:14px;box-shadow:0 2px 6px rgba(0,0,0,.08),0 0 0 1px rgba(0,0,0,.07);border-left:3px solid var(--red)}
+   手机上几乎分不清边界。描边用 box-shadow 的 0 0 0 Npx ring 实现，
+   这样不会动到 border-left 那根 3px 彩条（直接写 border 会把左边框压成同样粗细）。 */
+.rec-card{background:#fff;padding:10px;border-radius:10px;margin-bottom:14px;box-shadow:0 2px 6px rgba(0,0,0,.08),0 0 0 2px rgba(0,0,0,.11);border-left:3px solid var(--red)}
 .rec-card:nth-child(2){border-left-color:var(--orange)}
 .rec-card .rec-header{font-size:11px;color:var(--sub);margin-bottom:4px}
 .rec-card .rec-balls{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:4px}
