@@ -3,11 +3,15 @@ name: 每日更新开奖数据
 on:
   schedule:
     # 各彩种开奖时间(北京): 快乐8/3D/排列3/排列5 约 21:30, 大乐透/七星彩 20:30, 双色球 21:15(二四日)
-    # GitHub 的 cron 是 UTC, 且经常被延迟甚至丢弃(实测今天: 03:07/03:26/06:18/10:06/16:07/21:20 才跑),
-    # 所以开奖后连发 3 次兜底, 而不是只依赖"每 2 小时"。
-    - cron: '50 13 * * *'      # 21:50 北京 —— 开奖后第一时间
-    - cron: '20 14 * * *'      # 22:20 北京 —— 兜底 1
-    - cron: '20 15 * * *'      # 23:20 北京 —— 兜底 2
+    # GitHub 的 cron 是 UTC, 会延迟, 而且会「成批丢」——
+    # 2026-12-08 实测: 21:50 / 22:00 / 22:20 / 23:20 / 00:00 五个 slot 一个都没来,
+    # 网站停在 12-07 挂了 2 天。所以开奖后连排 6 个 slot: 丢一两个不至于全灭。
+    - cron: '45 13 * * *'      # 21:45 北京 —— 开奖后第一时间
+    - cron: '55 13 * * *'      # 21:55 北京
+    - cron: '5 14 * * *'       # 22:05 北京
+    - cron: '15 14 * * *'      # 22:15 北京
+    - cron: '35 14 * * *'      # 22:35 北京
+    - cron: '20 15 * * *'      # 23:20 北京 —— 兜底
     - cron: '0 16 * * *'       # 00:00 北京 —— 跨日兜底(含双色球/大乐透)
     - cron: '0 */2 * * *'      # 每 2 小时巡检
   workflow_dispatch:
@@ -25,7 +29,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 30 → 85 分钟：wait_for_draw.py 在开奖前最多会睡 70 分钟，原上限会把正常等待掐死
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,9 +40,24 @@ jobs:
         with:
           node-version: '20'
 
+      # ========== 0. 开奖前跑到的话，先等今晚这一期 ==========
+      # 2026-12-08：#1712 在 20:34 跑完，快乐8 开奖 21:30 —— 那次抓的必然是 12-07 的数据。
+      # 之后整晚的 cron 全被调度器丢光，于是网站停在 12-07 挂了整整两天。
+      # 这个步骤让「开奖前跑到的那一次」自己等到开奖（20:30~21:35 窗口内，最多 70 分钟），
+      # 把「必须有一次开奖后的运行」从赌 cron 改成赌「晚上至少有一次运行」。
+      - name: Wait until tonight's draw is published
+        timeout-minutes: 80
+        run: python3 scripts/wait_for_draw.py
+
       # ========== 1. 数字彩数据（内嵌 __LOTTERY_DATA ×3 + data/*.json 同步）==========
       - name: Fetch data (数字彩)
         run: python3 scripts/fetch_data.py
+
+      # ========== 1b. 自检：数据源有新期，我到底拿到没有 ==========
+      # 补上原来缺的唯一对照。在这之前，本地落后数据源好几天、run 依然全绿，
+      # 网站挂了 2 天而 Actions 一声不响，就是没这一步。
+      - name: Verify fetch caught the newest draw
+        run: python3 scripts/check_fresh.py
 
       # ========== 2. 地方彩种历史补齐（ttcx4 / 15选5，接口不覆盖）==========
       - name: Fetch local lottery history (ttcx4 / sh15x5)
