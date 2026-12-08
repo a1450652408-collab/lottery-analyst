@@ -13,6 +13,11 @@ node tools/_ci_check.js        # ⑥ CI 依赖：workflow 引用的脚本是否�
 
 ## 改过 workflow 就必须跑 ⑥
 
+**2026-12-09 起 ⑥ 已经在流水线里跑**：`auto-update.yml` 第 4 步
+「CI dependency self-check」= `node tools/_ci_check.js`。
+所以「workflow 点名了某个脚本、但那脚本没入库」这种事故，云端 30 秒内自己就红了，
+不再依赖人手记得跑。本地保留这条命令，是为了推之前先自查，少一次红 run。
+
 `_ci_check.js` 检查 `.github/workflows/` 里每一行 `python3 xxx.py` / `node xxx.js`：
 文件在不在工作区、**有没有真的进 HEAD 提交树**（`git cat-file -e HEAD:<path>`）、
 Python 的 `from X import` 能否解析到本地模块。

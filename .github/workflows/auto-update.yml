@@ -40,7 +40,17 @@ jobs:
         with:
           node-version: '20'
 
-      # ========== 0. 开奖前跑到的话，先等今晚这一期 ==========
+      # ========== 0. 依赖自检：workflow 点名的脚本，库里到底有没有 ==========
+      # 2026-11-30 的事故：workflow 里加了 `python3 scripts/kopt.py`，但那个文件从没 git add。
+      # 本地有文件所以本地跑得好好的，云端 checkout 没有 → `can't open file` 退出码 2 →
+      # 后面「数据校验 + 提交推送」全被跳过 → 网站挂了 4 天（#1662~#1684），
+      # 而那几天的 run 只是「某一步红了」，看不出真正死因是「少了一个文件」。
+      # tools/_ci_check.js 12-04 就写好了，但一直只靠人手跑 —— 人手会忘，流水线不会。
+      # 放在所有步骤最前面：真缺文件就 30 秒内红，而不是等网站挂几天才发现。
+      - name: CI dependency self-check
+        run: node tools/_ci_check.js
+
+      # ========== 0b. 开奖前跑到的话，先等今晚这一期 ==========
       # 2026-12-08：#1712 在 20:34 跑完，快乐8 开奖 21:30 —— 那次抓的必然是 12-07 的数据。
       # 之后整晚的 cron 全被调度器丢光，于是网站停在 12-07 挂了整整两天。
       # 这个步骤让「开奖前跑到的那一次」自己等到开奖（20:30~21:35 窗口内，最多 70 分钟），
@@ -59,6 +69,18 @@ jobs:
       - name: Verify fetch caught the newest draw
         run: python3 scripts/check_fresh.py
 
+      # ========== 1c. 全彩种新鲜度报表（不阻塞，只亮黄条）==========
+      # 与上一步分工：
+      #   check_fresh.py     → 「本地 < 数据源」= 抓取链断 → 硬红，本次不提交
+      #   check_freshness.js → 「数据源自己停在原地」= 上游冻结 → 只报黄条
+      # 后者是 2026-11-15 真发生过的事故：huiniao 接口冻结在 11-14，仍返回 200、数据合法，
+      # 流水线每天"成功"跑完却什么都没更新 —— 可用性检查抓不到，只有期号有没有推进能抓到。
+      # 之所以不硬红：休市（春节约 10 天、国庆 4 天）会让 lag 天然变大，硬红就成了假期狼来了。
+      # 这份脚本 11-15 就写好了，一直躺在工作区没入库、也没接进流水线 —— 跟 kopt.py 是同一个病根，一起收了。
+      - name: Data freshness report (non-blocking)
+        run: |
+          TZ=Asia/Shanghai node scripts/check_freshness.js || echo "::warning::有彩种滞后超阈值 —— 可能是休市，也可能是上游冻结，看一眼再判断"
+
       # ========== 2. 地方彩种历史补齐（ttcx4 / 15选5，接口不覆盖）==========
       - name: Fetch local lottery history (ttcx4 / sh15x5)
         continue-on-error: true
@@ -76,13 +98,16 @@ jobs:
           python3 scripts/digit_deep_analysis.py
 
       # ========== 3b. KOPT 配置优化（偏离检测 + 预算最优解，只说真话）==========
-      # continue-on-error：KOPT 只是生成分析报告(data/kopt_result.json)，不该阻塞开奖数据入库。
-      # 2026-11-30 起的教训：kopt.py 当时漏提交、云端 checkout 没有此文件 →
-      # `python3 scripts/kopt.py` 报 can't open file 退出码 2 → 后续「校验+提交推送」全被跳过，
-      # 网站连续多天「数据陈旧」（Actions 记录里 #1662~#1684 连续失败即此因）。
+      # KOPT 只是生成分析报告(data/kopt_result.json)，不该阻塞开奖数据入库 —— 所以失败时
+      # 不让整个 job 红。但也不能静默：2026-11-30 那次就是「某一步悄悄坏了」，
+      # 换成了 `continue-on-error` 之后 run 面板上还是一眼看不出。
+      # 现在改成自己接住退出码 + 打一条 `::warning::`，Annotations 里会亮黄条，日志里有中文。
+      # 缺文件这种情况由第 0 步 _ci_check.js 直接红，走不到这里。
       - name: KOPT configuration optimizer (快乐8)
-        continue-on-error: true
-        run: python3 scripts/kopt.py
+        run: |
+          if ! python3 scripts/kopt.py; then
+            echo "::warning::kopt.py 执行失败 —— 开奖数据照常入库，但 kopt_result.json 这一份报告没有更新"
+          fi
 
       - name: Archive recommendations (历史归档 + 橙紫卡命中)
         run: |
