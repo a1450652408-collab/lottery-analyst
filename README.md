@@ -6,7 +6,19 @@
 
 ## 访问地址
 
-https://a1450652408-glitch.github.io/lottery-analyst/
+https://a1450652408-collab.github.io/lottery-analyst/
+
+## 数据新鲜度（2026-12-14 起）
+
+两层：
+
+1. **页面自己补（主力）**：打开页面 / 切彩种 / 每 10 分钟，拿本地最新期与
+   `api.huiniao.top` 比对，落后就当场并进 `window.__LOTTERY_DATA`、清缓存重画。
+   所以「网站数据新不新」不再取决于 GitHub 的调度器 —— 谁打开，谁触发一次自愈。
+2. **GitHub Actions（预热）**：每天开奖后抓数据、写回 `index.html` 与 `data/*.json`，
+   让内嵌快照别太旧。它掉链子不影响线上显示。
+
+细节与限流注意事项见 `tools/README.md` 末尾两节。
 
 ## 功能
 
@@ -25,4 +37,5 @@ https://a1450652408-glitch.github.io/lottery-analyst/
 
 ## 自动更新
 
-GitHub Actions 每日 UTC 0:00 自动抓取最新开奖数据并更新。
+抓取 → 校验新鲜度 → 写回 `index.html` / `deploy/index.html` / `index_modified.html` / `data/*.json`
+→ 提交推送，全在 `.github/workflows/auto-update.yml` 里，见 `tools/README.md`。
