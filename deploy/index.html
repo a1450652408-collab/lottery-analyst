@@ -1952,6 +1952,14 @@ window._C = {
 var C = window._C;
 var cur = "ssq", charts = {}, cache = {};
 window._cache = cache;
+/* 给文件末尾的「联网自更新 / 数据自愈」两个脚本留把手。
+   cache 和 cur 都是这个闭包里的私有变量，外面的脚本看不见 ——
+   原来那段同步脚本写的是 `if (typeof cache !== "undefined" && cache) delete cache[t];`，
+   而 typeof 一个未声明的名字恒为 "undefined"，所以那句永远是死代码：
+   数据补进 __LOTTERY_DATA 了，缓存里还是旧的，loadAll 一取缓存原样返回，页面纹丝不动。
+   于是会出现「⚠️ 已 2 天未更新 · 已联网同步」这种自打嘴巴的状态栏。 */
+window.__kbReload = function () { try { loadAll(cur); } catch (e) {} };
+window.__kbCur = function () { return cur; };
 
 /* 托管平台要求静态文件带 sharecode；本地 data/*.json 的 fetch 统一透传 */
 function _shqParam() {
@@ -6511,6 +6519,9 @@ function switchType(type) {
     if(b.dataset.type===type) b.classList.add("active");
   });
   loadAll(type);
+  /* 切过来顺手看看这个彩种的本地数据是不是旧了：自愈脚本只在需要时才发请求，
+     所以点一下彩种 = 最多一次很小的接口查询，不会白烧流量。 */
+  if (window.__kbHealType) { try { window.__kbHealType(type); } catch (e) {} }
 }
 
 function updateToolButtons(type) {
@@ -7138,6 +7149,11 @@ function updateTuolaji(type) {
     return out;
   }
 
+  /* 跟自愈脚本用同一张帽子表：不加帽的话，同步回来的旧期会把自愈刚裁掉的
+     那几期又补回来（实测 pl3/pl5/qxc 会从 150 变成 151，多一个尾巴）。 */
+  var CAPS = { kl8: 1500 };
+  function capOf(t) { return CAPS[t] || 150; }
+
   function run() {
     var D = window.__LOTTERY_DATA || {};
     var jobs = Object.keys(FILES).map(function (t) {
@@ -7145,9 +7161,13 @@ function updateTuolaji(type) {
         var before = (D[t] && D[t][0]) ? D[t][0].p : "";
         var merged = merge(D[t], remote);
         var after = merged.length ? merged[0].p : "";
+        var cap = capOf(t);
+        if (cap && merged.length > cap) merged.length = cap;
         if (after && after !== before) {
           D[t] = merged;
-          if (typeof cache !== "undefined" && cache) { try { delete cache[t]; } catch (e) {} }
+          /* 用 window._cache，不要写 typeof cache —— cache 是闭包里私有的，
+             外面 typeof 恒为 undefined，原来这句一百年不执行（详见 1956 行注释）。 */
+          if (window._cache) { try { delete window._cache[t]; } catch (e) {} }
           return true;
         }
         return false;
@@ -7158,13 +7178,17 @@ function updateTuolaji(type) {
          结果会出现「⚠️ 已 2 天未更新 · 已联网同步」这种自打嘴巴的状态栏。
          现在只有"当前这个彩种"真的拿到更新才写这句。 */
       var types = Object.keys(FILES), hit = false, mine = false;
+      var curT = (window.__kbCur && window.__kbCur()) || "";
       for (var i = 0; i < flags.length; i++) {
         if (!flags[i]) continue;
         hit = true;
-        if (types[i] === cur) mine = true;
+        if (types[i] === curT) mine = true;
       }
       if (!hit) return;
-      try { loadAll(cur); } catch (e) {}
+      /* 同样不能直接喊 loadAll(cur)：这两个名字都在闭包里，
+         一引用就抛 ReferenceError，而这个 then 回调没人接 ——
+         于是「同步成功」的分支永远是静默失败。 */
+      if (window.__kbReload) window.__kbReload();
       if (!mine) return;
       setTimeout(function () {
         var b = document.getElementById("statusBar");
@@ -7178,6 +7202,288 @@ function updateTuolaji(type) {
   }
   if (document.readyState === "complete") start();
   else window.addEventListener("load", start);
+})();
+</script>
+<script>
+/* ===== 数据自愈：直接问开奖接口，不再等 GitHub 的 cron =====
+   ------------------------------------------------------------------
+   为什么要有这一段（2026-12-14）：
+     站点的新鲜度原来 100% 押在 GitHub Actions 的 schedule 上。而 GH 的 cron
+     会「整批丢」——2026-12-08 丢了开奖后 5 个 slot，12-12/13 又丢了 6 个，
+     两次都让网站停在旧期、挂了两天。wait_for_draw.py 只能救「跑早了」，
+     救不了「整晚一个 run 都没来」：没人跑，就没有人可等。
+     只要「数据新不新」由调度器决定，就一定会再坏第三次。得换个主人。
+
+   换给谁：浏览器自己。
+     实测（2026-12-14，真 Chrome）：
+       · api.huiniao.top       回显 Origin，8 个彩种都拿得到 —— 主路；
+       · 中国福彩网官方接口     不放 CORS，浏览器拿不到；
+       · webapi.sporttery.cn   curl 有 Access-Control-Allow-Origin: *，
+                                但浏览器进去一律 HTTP 567「请求已被拦截」（WAF 认指纹），
+                                只能当备胎。
+     还有一条硬约束：huiniao 一分钟只放行三四个请求，第 5 个开始回
+     {"code":401,"info":"请求过于频繁"}（HTTP 照样 200，不检查 code 会以为成功）。
+     所以这里绝不做「一次问 8 个彩种」：只补**你正在看的这一个**。
+     打开页面问一次、切彩种问一次、之后每 10 分钟问一次，够用且不触雷。
+
+   补什么：本地最新期 < 上游最新期 → 把缺的期拉下来并进 __LOTTERY_DATA，
+   清缓存重画。于是「今天的数据新不新」只取决于「有没有人打开页面」，
+   CI 退化成预热 —— 它罢工，网站自己也能补上。
+   ------------------------------------------------------------------ */
+(function () {
+  "use strict";
+
+  var D = window.__LOTTERY_DATA || (window.__LOTTERY_DATA = {});
+
+  /* hn = huiniao 的彩种代号（主路）；sp = 体彩官方 gameNo（备胎，只有体彩系有）；
+     cap 跟 scripts/fetch_data.py 的 CAPS 对齐，别让数组无限长 */
+  var UP = {
+    ssq:  { hn: "ssq",  cap: 150  },
+    qlc:  { hn: "qlc",  cap: 150  },
+    kl8:  { hn: "klb",  cap: 1500 },
+    fc3d: { hn: "fcsd", cap: 150  },
+    dlt:  { hn: "dlt",  sp: "85",     cap: 150 },
+    pl3:  { hn: "pls",  sp: "35",     cap: 150 },
+    pl5:  { hn: "plw",  sp: "350133", cap: 150 },
+    qxc:  { hn: "qxc",  sp: "04",     cap: 150 }
+  };
+  /* 各彩种「正常能有多旧」，跟文件里的 FRESH_LIMIT 对齐：日开彩种 1 天，其余 3 天 */
+  var LIMIT = { kl8: 1, fc3d: 1, pl3: 1, pl5: 1, ssq: 3, dlt: 3, qlc: 3, qxc: 3 };
+
+  var ASK = 6;                          /* 常规要 6 期，够补一个周末的小停摆 */
+  var BIG = { kl8: 300, other: 120 };   /* 断档超过 3 天时换的大口径 */
+  var TIMEOUT = 6000;
+  var GAP_MS = 10 * 60 * 1000;          /* 同一个彩种两次自愈的最小间隔 */
+  var GLOBAL_GAP = 3000;                /* 任何两次请求之间至少隔 3 秒（连点彩种也不至于连发） */
+  var COOL_MS = 5 * 60 * 1000;          /* 撞上 401 之后静默 5 分钟 */
+  var lastByType = {}, lastGlobal = 0, cooling = 0;
+
+  var FIELDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+                "eighteen", "nineteen", "twenty"];
+
+  function cmp(a, b) { return a - b; }
+  function toInt(v) { var n = parseInt(v, 10); return isNaN(n) ? null : n; }
+  function trace(msg) { if (window.__kbTrace) window.__kbTrace.push(msg); }
+
+  /* 统一成站点结构：{p,d,r/b} 或 {p,d,n}。字段格式必须跟 fetch_data.py 的 parse() 一致，
+     否则期号/号码对不上，卡片算出来的东西全歪。 */
+  function shape(t, p, d, nums) {
+    p = String(p || "");
+    d = String(d || "").slice(0, 10);
+    if (!p || !nums || nums.length < 3) return null;
+    var e = { p: p, d: d };
+    if (t === "ssq") {
+      if (nums.length < 7) return null;
+      e.r = nums.slice(0, 6).sort(cmp); e.b = nums[6];
+    } else if (t === "dlt") {
+      if (nums.length < 7) return null;
+      e.r = nums.slice(0, 5).sort(cmp); e.b = nums.slice(5, 7).sort(cmp);
+    } else if (t === "qlc") {
+      if (nums.length < 7) return null;
+      e.r = nums.slice(0, 7).sort(cmp);
+    } else if (t === "kl8") {
+      if (nums.length < 20) return null;
+      e.n = nums.slice(0, 20).sort(cmp);
+    } else if (t === "fc3d" || t === "pl3") {
+      e.n = nums.slice(0, 3);
+    } else if (t === "pl5") {
+      if (nums.length < 5) return null;
+      e.n = nums.slice(0, 5);
+    } else if (t === "qxc") {
+      if (nums.length < 7) return null;
+      e.n = nums.slice(0, 7);
+    } else {
+      return null;
+    }
+    return e;
+  }
+
+  function jget(url) {
+    return new Promise(function (resolve, reject) {
+      if (typeof fetch !== "function") return reject(new Error("no fetch"));
+      var done = false;
+      var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+        reject(new Error("timeout"));
+      }, TIMEOUT);
+      fetch(url, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+        .then(function (j) { if (done) return; done = true; clearTimeout(timer); resolve(j); })
+        .catch(function (e) { if (done) return; done = true; clearTimeout(timer); reject(e); });
+    });
+  }
+
+  /* huiniao：data.data.list（limit≥2）/ data.last（limit=1）。
+     ⚠️ 被限流时 HTTP 还是 200，只有 code=401，不检查 code 就会把空当成功。 */
+  function pullHN(t, limit) {
+    var spec = UP[t];
+    return jget("https://api.huiniao.top/interface/home/lotteryHistory?type=" + spec.hn +
+                "&page=1&limit=" + limit)
+      .then(function (j) {
+        if (!j || j.code !== 1) {
+          if (j && j.code === 401) { cooling = Date.now() + COOL_MS; trace(t + ":被限流"); }
+          throw new Error("api " + (j && j.code));
+        }
+        var box = j.data, list = (box && box.data && box.data.list) || null;
+        if (!list && box && box.last) list = [box.last];
+        return (list || []).map(function (it) {
+          var nums = [];
+          for (var i = 0; i < FIELDS.length; i++) {
+            var v = toInt(it[FIELDS[i]]);
+            if (v !== null) nums.push(v);
+          }
+          return shape(t, it.code, it.day, nums);
+        }).filter(Boolean);
+      });
+  }
+
+  /* sporttery：value.list，lotteryDrawResult 是空格分隔的号码串 */
+  function pullSP(t, limit) {
+    var spec = UP[t];
+    return jget("https://webapi.sporttery.cn/gateway/lottery/getHistoryPageListV1.qry?gameNo=" +
+                spec.sp + "&provinceId=0&pageSize=" + limit + "&isVerify=1&pageNo=1")
+      .then(function (j) {
+        var box = j && j.value, list = (box && box.list) || [];
+        return list.map(function (it) {
+          var nums = String(it.lotteryDrawResult || "").split(/\s+/)
+            .map(toInt).filter(function (v) { return v !== null; });
+          return shape(t, it.lotteryDrawNum, it.lotteryDrawTime, nums);
+        }).filter(Boolean);
+      });
+  }
+
+  function pull(t, limit) {
+    var spec = UP[t];
+    limit = limit || ASK;
+    return pullHN(t, limit).catch(function (e) {
+      trace(t + ":主路 " + (e && e.message));
+      return [];
+    }).then(function (rows) {
+      if (rows && rows.length) return rows;
+      if (!spec.sp || cooling) return [];
+      return pullSP(t, limit).catch(function () { return []; });   /* 主路哑火才碰备胎 */
+    });
+  }
+
+  /* 合并：并集、按 p 降序、重复期号以本地为准（绝不拿上游覆盖已有历史）。
+     上游偶有脏字段（qxc 26142 的第七位是 "14"，huiniao 自己的毛刺），
+     只在「本地没有这一期」时并入，碰不到这个问题。 */
+  function merge(base, inc, cap) {
+    var seen = {}, out = [];
+    (base || []).forEach(function (x) { if (x && x.p && !seen[x.p]) { seen[x.p] = 1; out.push(x); } });
+    (inc || []).forEach(function (x) { if (x && x.p && !seen[x.p]) { seen[x.p] = 1; out.push(x); } });
+    out.sort(function (a, b) { return parseInt(b.p, 10) - parseInt(a.p, 10); });
+    if (cap && out.length > cap) out.length = cap;   /* 只从尾部裁，保的是最新的 cap 期 */
+    return out;
+  }
+
+  function dayGap(a, b) {
+    var ta = Date.parse(String(a || "").slice(0, 10) + "T00:00:00");
+    var tb = Date.parse(String(b || "").slice(0, 10) + "T00:00:00");
+    if (isNaN(ta) || isNaN(tb)) return 0;
+    return Math.round((tb - ta) / 86400000);
+  }
+
+  function lagOf(t) {
+    var head = D[t] && D[t][0];
+    if (!head || !head.d) return 999;
+    var dt = Date.parse(String(head.d).slice(0, 10) + "T00:00:00");
+    if (isNaN(dt)) return 999;
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    return Math.round((today - dt) / 86400000);
+  }
+
+  /* 到底值不值得问一次？本地已经到今天该有的那期 → 一次请求都不发。
+     落后 1 天且还没到开奖时间(21:00) → 也正常，不问。 */
+  function needHeal(t) {
+    var lim = LIMIT[t] == null ? 2 : LIMIT[t];
+    var lag = lagOf(t);
+    if (lag > lim) return true;
+    if (lag <= 0) return false;
+    return new Date().getHours() >= 21;
+  }
+
+  function healOne(t) {
+    var head = (D[t] && D[t][0]) || null;
+    var before = head ? String(head.p) : "";
+    var beforeD = head ? String(head.d) : "";
+    return pull(t, ASK).then(function (inc) {
+      if (!inc || !inc.length) return [];
+      /* 6 期只够补两三天。要是本地停在半个月前（CI 长期瘫痪），6 期会留个洞 ——
+         走势引擎看最近 30 期，洞比旧更坑。所以差超过 3 天换大口径再拉一次。 */
+      if (beforeD && dayGap(beforeD, inc[0].d) > 3 && !cooling) {
+        var big = (t === "kl8") ? BIG.kl8 : BIG.other;
+        return pull(t, big).then(function (more) {
+          trace(t + ":断档 " + dayGap(beforeD, inc[0].d) + " 天 → 大口径 " + (more ? more.length : 0) + " 条");
+          return (more && more.length > inc.length) ? more : inc;
+        });
+      }
+      return inc;
+    }).then(function (inc) {
+      if (!inc || !inc.length) return false;
+      var merged = merge(D[t], inc, UP[t].cap);
+      var after = merged.length ? String(merged[0].p) : "";
+      trace(t + ":" + (before || "空") + " → " + (after || "空") + "（上游 " + inc.length + " 条）");
+      if (!after || after === before) return false;
+      D[t] = merged;
+      if (window._cache) { try { delete window._cache[t]; } catch (e) {} }
+      return true;
+    }).catch(function (e) {
+      trace(t + ":异常 " + (e && e.message));
+      return false;
+    });
+  }
+
+  /* 补一个彩种。force=true 用于手动/测试，绕过所有限流判断。 */
+  function healType(t, force) {
+    if (!UP[t]) return Promise.resolve(false);
+    var now = Date.now();
+    if (cooling && now < cooling) return Promise.resolve(false);
+    if (!force) {
+      if (now - lastGlobal < GLOBAL_GAP) return Promise.resolve(false);
+      if (now - (lastByType[t] || 0) < GAP_MS) return Promise.resolve(false);
+      if (!needHeal(t)) return Promise.resolve(false);
+    }
+    lastByType[t] = now;
+    lastGlobal = now;
+    return healOne(t).then(function (hit) {
+      window.__kbHealDone = { at: Date.now(), type: t, hit: !!hit };
+      if (hit && window.__kbReload) {
+        try { window.__kbReload(); } catch (e) {}
+        setTimeout(function () {
+          var b = document.getElementById("statusBar");
+          if (b && b.textContent.indexOf("已联网补全") < 0) b.textContent += " · 已联网补全";
+        }, 600);
+      }
+      return hit;
+    });
+  }
+
+  function curType() { return (window.__kbCur && window.__kbCur()) || ""; }
+
+  /* 对外入口：切彩种时由 switchType 调这个；排查时可直接 __kbHeal("kl8") 强制补 */
+  window.__kbHealType = function (t) { return healType(t, false); };
+  window.__kbHeal = function (t) { return healType(t || curType(), true); };
+
+  function gentle() {
+    var t = curType();
+    if (t) healType(t, false);
+  }
+
+  function start() {
+    /* 首屏先让卡片画出来，再补数据 —— 别让网络拖慢第一次渲染 */
+    try { setTimeout(gentle, 1500); } catch (e) {}
+  }
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start);
+
+  /* 回到前台 + 定时巡检：标签页挂一整天，开奖后也能自己补上 */
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) gentle(); });
+  setInterval(function () { if (!document.hidden) gentle(); }, GAP_MS);
 })();
 </script>
 </body>
