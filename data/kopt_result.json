@@ -1,23 +1,23 @@
 {
-  "generated_at": "2026-12-20T14:00:22+00:00",
+  "generated_at": "2026-12-21T20:40:00+00:00",
   "model": "KOPT v1.0",
   "source": {
     "file": "data/kl8_500.json",
     "periods": 1500,
-    "latest": "2026340",
-    "latest_date": "2026-12-20",
-    "oldest": "2022246"
+    "latest": "2026341",
+    "latest_date": "2026-12-21",
+    "oldest": "2022247"
   },
   "L1_detection": {
-    "chi2": 54.784,
+    "chi2": 55.568,
     "df": 79,
-    "p_value": 0.9827,
-    "z_repeat": -0.339,
-    "repeat_rate_after_hit": 24.927,
-    "repeat_rate_after_miss": 25.024,
-    "z_neighbor": 0.689,
-    "neighbor_rate": 25.098,
-    "baseline_rate": 24.924,
+    "p_value": 0.979,
+    "z_repeat": -0.308,
+    "repeat_rate_after_hit": 24.933,
+    "repeat_rate_after_miss": 25.022,
+    "z_neighbor": 0.676,
+    "neighbor_rate": 25.096,
+    "baseline_rate": 24.926,
     "threshold": 0.000313,
     "gate_open": false,
     "verdict": "无统计显著偏离，p̂ 锁定 0.25"
@@ -172,10 +172,10 @@
     "dispersion": {
       "n_blocks": 10,
       "block_size": 150,
-      "p_median": 0.9196,
-      "p_min": 0.5834,
-      "dispersion_ratio": 0.9246,
-      "ks": 0.6733,
+      "p_median": 0.9046,
+      "p_min": 0.5406,
+      "dispersion_ratio": 0.9379,
+      "ks": 0.7182,
       "ks_crit_05": 0.4301,
       "verdict": "欠离散：号码分布比 iid 更均匀，热号/冷号策略更无效（不是可利用信号）"
     }
