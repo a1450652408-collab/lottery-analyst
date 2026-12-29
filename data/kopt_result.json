@@ -1,23 +1,23 @@
 {
-  "generated_at": "2026-12-28T20:32:28+00:00",
+  "generated_at": "2026-12-29T14:17:43+00:00",
   "model": "KOPT v1.0",
   "source": {
     "file": "data/kl8_500.json",
     "periods": 1500,
-    "latest": "2026348",
-    "latest_date": "2026-12-28",
-    "oldest": "2022254"
+    "latest": "2026349",
+    "latest_date": "2026-12-29",
+    "oldest": "2022255"
   },
   "L1_detection": {
-    "chi2": 54.075,
+    "chi2": 54.059,
     "df": 79,
     "p_value": 0.9856,
     "z_repeat": -0.277,
     "repeat_rate_after_hit": 24.94,
     "repeat_rate_after_miss": 25.02,
-    "z_neighbor": 0.625,
-    "neighbor_rate": 25.089,
-    "baseline_rate": 24.931,
+    "z_neighbor": 0.672,
+    "neighbor_rate": 25.096,
+    "baseline_rate": 24.926,
     "threshold": 0.000313,
     "gate_open": false,
     "verdict": "无统计显著偏离，p̂ 锁定 0.25"
@@ -172,10 +172,10 @@
     "dispersion": {
       "n_blocks": 10,
       "block_size": 150,
-      "p_median": 0.9029,
-      "p_min": 0.6423,
-      "dispersion_ratio": 0.9127,
-      "ks": 0.6423,
+      "p_median": 0.9151,
+      "p_min": 0.5133,
+      "dispersion_ratio": 0.9124,
+      "ks": 0.6129,
       "ks_crit_05": 0.4301,
       "verdict": "欠离散：号码分布比 iid 更均匀，热号/冷号策略更无效（不是可利用信号）"
     }
