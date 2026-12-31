@@ -1,20 +1,20 @@
 {
-  "generated_at": "2026-12-31T00:48:57+00:00",
+  "generated_at": "2026-12-31T17:41:18+00:00",
   "model": "KOPT v1.0",
   "source": {
     "file": "data/kl8_500.json",
     "periods": 1500,
-    "latest": "2026350",
-    "latest_date": "2026-12-30",
-    "oldest": "2022256"
+    "latest": "2026351",
+    "latest_date": "2026-12-31",
+    "oldest": "2022257"
   },
   "L1_detection": {
-    "chi2": 53.824,
+    "chi2": 54.341,
     "df": 79,
-    "p_value": 0.9865,
-    "z_repeat": -0.277,
-    "repeat_rate_after_hit": 24.94,
-    "repeat_rate_after_miss": 25.02,
+    "p_value": 0.9845,
+    "z_repeat": -0.293,
+    "repeat_rate_after_hit": 24.937,
+    "repeat_rate_after_miss": 25.021,
     "z_neighbor": 0.703,
     "neighbor_rate": 25.1,
     "baseline_rate": 24.923,
@@ -172,10 +172,10 @@
     "dispersion": {
       "n_blocks": 10,
       "block_size": 150,
-      "p_median": 0.8841,
-      "p_min": 0.5629,
-      "dispersion_ratio": 0.9084,
-      "ks": 0.5669,
+      "p_median": 0.8987,
+      "p_min": 0.5526,
+      "dispersion_ratio": 0.9172,
+      "ks": 0.5957,
       "ks_crit_05": 0.4301,
       "verdict": "欠离散：号码分布比 iid 更均匀，热号/冷号策略更无效（不是可利用信号）"
     }
